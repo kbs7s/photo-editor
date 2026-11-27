@@ -12,6 +12,16 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - [x] Crop 1:1 with "resize canvas" gives a 1200×1200 design.
 - [x] Project appears in recent projects; reload while offline opens the app and the project.
 
+## Automated smoke test, Phase 2 (headless Chromium desktop + Pixel 7 Arabic)
+- [x] Effects panel shows live thumbnails; Cartoon applies and stays editable.
+- [x] Background gradient preset; eraser on the photo reveals it.
+- [x] Built-in sticker, emoji and an imported PNG sticker are added as layers.
+- [x] Curved text at 160° with 3D extrusion renders Arabic + English correctly.
+- [x] Brush stroke creates a drawing layer; undo/redo works.
+- [x] Collage "Magazine" layout with 3 photos creates a 2048×2048 project with 6 cells.
+- [x] Cancel closes dialogs (fixed a Phase 1 bug where Cancel did nothing).
+- [x] No console errors.
+
 ## Manual checks per release
 - Offline startup after install (airplane mode).
 - Large photo (≥ 24 MP) import, adjust, export at 1× without resolution loss.
@@ -21,3 +31,7 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - Transparent PNG export; JPEG flattens on white.
 - Backup all projects, clear site data, restore backup.
 - iPhone: share sheet export, Home Screen install.
+- Drawing with finger and with a stylus (pressure) on a tablet; two fingers cancel the stroke and zoom.
+- Eraser on a 24 MP photo stays responsive; Restore brings parts back; undo after each stroke.
+- Sticker recolour; user sticker import of SVG with transparency.
+- Gradient and pattern backgrounds export as opaque PNG/JPEG; transparent background exports with alpha.

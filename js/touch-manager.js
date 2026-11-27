@@ -6,10 +6,13 @@ import { stage, select, live, commit } from './editor.js';
 import { hitTest, docToLocal, localToDoc, layerAABB, scaleTextProps, normAngle } from './layer-manager.js';
 import { syncTextBox } from './text-engine.js';
 import { rad2deg, deepClone } from './utils.js';
+import { beginStroke, moveStroke, endStroke, cancelStroke, pickColor, brush } from './drawing-engine.js';
+
+const PAINT_TOOLS = new Set(['draw', 'erase']);
 
 const SNAP_PX = 7;
 
-export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
+export function attachInteraction(canvas, { onContextMenu, onDoubleTap, onPicked, onPaintBlocked }) {
   const pointers = new Map();
   let mode = null; // move | scale | rotate | pan | gesture-view | gesture-layer
   let start = null;
@@ -39,7 +42,7 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
     pointers.set(e.pointerId, p);
     clearTimeout(longPress);
 
-    if (pointers.size === 2) { startGesture(); return; }
+    if (pointers.size === 2) { if (mode === 'paint') cancelStroke(); startGesture(); return; }
     if (pointers.size > 2) return;
     if (e.button === 2) return; // handled by contextmenu
 
@@ -50,6 +53,14 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
     if (e.button === 1 || spaceDown || state.tool === 'hand') {
       mode = 'pan'; start = { p, view: { ...stage.view } };
       canvas.classList.add('grabbing');
+      return;
+    }
+
+    if (PAINT_TOOLS.has(state.tool) && e.button === 0) {
+      if (state.picking) { state.picking = false; pickColor(p); onPicked?.(); mode = null; return; }
+      changed = false;
+      mode = beginStroke(d, e) ? 'paint' : null;
+      if (!mode) onPaintBlocked?.();
       return;
     }
 
@@ -96,9 +107,20 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
   canvas.addEventListener('pointermove', (e) => {
     if (!state.doc) return;
     const p = pos(e);
+    if (PAINT_TOOLS.has(state.tool) && e.pointerType !== 'touch') {
+      const size = state.tool === 'erase' ? brush.maskSize : brush.size;
+      stage.brushCursor = { x: p.x, y: p.y, r: (size / 2) * stage.view.zoom };
+      canvas.style.cursor = state.picking ? 'copy' : 'crosshair';
+      stage.requestRender();
+    } else stage.brushCursor = null;
+    if (mode === 'paint' && pointers.has(e.pointerId) && pointers.size === 1) {
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ce of (evs.length ? evs : [e])) moveStroke(stage.toDoc(pos(ce)), ce);
+      return;
+    }
     if (!pointers.has(e.pointerId)) {
       // hover highlight (mouse only)
-      if (e.pointerType === 'mouse') {
+      if (e.pointerType === 'mouse' && !PAINT_TOOLS.has(state.tool)) {
         const hit = hitTest(state.doc, stage.toDoc(p), 1 / stage.view.zoom);
         const id = hit ? hit.id : null;
         if (stage.hoverId !== id) { stage.hoverId = id; stage.requestRender(); }
@@ -155,6 +177,7 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
       }
       return;
     }
+    if (mode === 'paint') { endStroke(); mode = null; start = null; return; }
     if (pointers.size === 0) {
       if (changed && (mode === 'move' || mode === 'scale' || mode === 'rotate')) commit();
       stage.guides = [];
@@ -164,7 +187,7 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap }) {
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
-  canvas.addEventListener('pointerleave', () => { if (stage.hoverId) { stage.hoverId = null; stage.requestRender(); } });
+  canvas.addEventListener('pointerleave', () => { stage.brushCursor = null; if (stage.hoverId) stage.hoverId = null; stage.requestRender(); });
 
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();

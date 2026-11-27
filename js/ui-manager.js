@@ -37,8 +37,9 @@ export function modal({ title, body, actions = [], wide = false, onClose, classN
       }
     };
     const run = async (a) => {
-      const v = a.onClick ? await a.onClick() : a.value;
-      if (v !== false) close(a.value ?? v);
+      // An onClick handler may return false to keep the dialog open (e.g. failed validation).
+      if (a.onClick) { const v = await a.onClick(); if (v !== false) close(a.value ?? v); return; }
+      close(a.value);
     };
     const footer = actions.length
       ? h('div', { class: 'modal-actions' }, actions.map((a) => h('button', {
@@ -57,8 +58,9 @@ export function modal({ title, body, actions = [], wide = false, onClose, classN
     document.addEventListener('keydown', onKey, true);
     requestAnimationFrame(() => {
       overlay.classList.add('show');
-      const f = dialog.querySelector('[autofocus], input, textarea, select');
-      (f || dialog.querySelector('.btn-primary'))?.focus?.();
+      // Focus the first plain field (not a slider/colour widget, which would scroll the dialog).
+      const f = dialog.querySelector('[autofocus]') || [...dialog.querySelectorAll('input, textarea, select')].find((x) => !x.closest('.ctl'));
+      (f || dialog.querySelector('.btn-primary'))?.focus?.({ preventScroll: !f });
     });
     dialog.closeModal = close;
   });

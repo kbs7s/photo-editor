@@ -5,7 +5,7 @@
   grid-template-areas: "top top top" "rail stage side";
 }
 .rail { flex-direction: column; gap: 4px; padding: 10px 8px; border-inline-end: 1px solid var(--border); overflow-y: auto; }
-.rail-btn { width: 68px; min-height: 60px; padding: 6px 2px; }
+.rail-btn { width: 68px; min-height: 52px; padding: 4px 2px; }
 .mobile-only { display: none !important; }
 
 .side { border-inline-start: 1px solid var(--border); }

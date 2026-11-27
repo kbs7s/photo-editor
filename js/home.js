@@ -9,7 +9,8 @@ import {
 } from './project-manager.js';
 import { addAssetFromBlob } from './asset-store.js';
 import { createImageLayer, addLayer } from './layer-manager.js';
-import { modal, confirmDialog, promptDialog, contextMenu, toast } from './ui-manager.js';
+import { modal, confirmDialog, promptDialog, contextMenu, toast, Binder, slider, colorPicker } from './ui-manager.js';
+import { LAYOUTS, COLLAGE_SIZES, createCollage } from './collage-engine.js';
 import { storageEstimate } from './storage-manager.js';
 import { saveBlob } from './export-engine.js';
 
@@ -185,6 +186,8 @@ export async function renderHome() {
         icon('image', 28), h('strong', null, t('openPhoto')), h('small', null, t('openPhotoHint'))),
       isTouchDevice() ? h('button', { class: 'hero-card', onclick: async () => openPhotosAsProject(await pickFiles({ multiple: false, capture: 'environment' })) },
         icon('camera', 28), h('strong', null, t('takePhoto')), h('small', null, t('takePhotoHint'))) : null,
+      h('button', { class: 'hero-card', onclick: () => collageDialog() },
+        icon('collage', 28), h('strong', null, t('collage')), h('small', null, t('collageHint'))),
       h('button', { class: 'hero-card', onclick: customSizeDialog },
         icon('plus', 28), h('strong', null, t('blankDesign')), h('small', null, t('blankDesignHint'))),
       h('button', { class: 'hero-card', onclick: importProjectFlow },
@@ -201,7 +204,7 @@ export async function renderHome() {
     h('section', { class: 'home-section roadmap' },
       h('h2', null, t('comingNext')),
       h('p', { class: 'muted' }, t('comingNextHint')),
-      h('ul', { class: 'roadmap-list' }, ['rm_effects', 'rm_stickers', 'rm_collage', 'rm_draw', 'rm_select', 'rm_print', 'rm_templates', 'rm_bg'].map((k) =>
+      h('ul', { class: 'roadmap-list' }, ['rm_select', 'rm_print', 'rm_templates'].map((k) =>
         h('li', null, h('span', { class: 'soon-badge' }, t('notYet')), t(k))))),
 
     h('footer', { class: 'home-footer muted small' },
@@ -209,4 +212,67 @@ export async function renderHome() {
       h('span', null, t('privacyNote'))));
 
   root.replaceChildren(root2);
+}
+
+// ---------------- Collage maker ----------------
+function layoutPreview(layout) {
+  const box = h('span', { class: 'layout-preview' });
+  if (layout.id === 'free') {
+    [[18, 20, -8], [52, 14, 6], [30, 52, 4]].forEach(([x, y, r]) => box.append(h('span', { class: 'layout-cell free', style: { left: x + '%', top: y + '%', transform: `rotate(${r}deg)` } })));
+  } else {
+    layout.cells.forEach(([x, y, w, hh]) => box.append(h('span', { class: 'layout-cell', style: { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: hh * 100 + '%' } })));
+  }
+  return box;
+}
+
+export async function collageDialog(initialFiles = []) {
+  const o = { layout: LAYOUTS[5], size: COLLAGE_SIZES[0], spacing: 16, radius: 0, background: '#ffffff', files: initialFiles.filter(isImageFile) };
+  const binder = new Binder();
+  const layoutBtns = LAYOUTS.map((l) => h('button', {
+    class: 'layout-item', title: t('layout_' + l.id), 'aria-label': t('layout_' + l.id),
+    onclick: () => { o.layout = l; refresh(); },
+  }, layoutPreview(l), h('small', null, l.n ? t('nPhotos', { n: l.n }) : t('layout_free'))));
+  const sizeBtns = COLLAGE_SIZES.map((sz) => h('button', { class: 'chip', onclick: () => { o.size = sz; refresh(); } }, t('preset_' + sz.id)));
+  const photosRow = h('div', { class: 'collage-photos' });
+  const countEl = h('span', { class: 'muted small' });
+  const urls = [];
+  const renderPhotos = () => {
+    urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    photosRow.replaceChildren(...o.files.map((f, i) => {
+      const u = URL.createObjectURL(f); urls.push(u);
+      return h('div', { class: 'collage-photo' }, h('img', { src: u, alt: '' }),
+        h('button', { class: 'style-del', 'aria-label': t('delete'), title: t('delete'), onclick: () => { o.files.splice(i, 1); renderPhotos(); refresh(); } }, icon('close', 14)));
+    }), h('button', { class: 'collage-add', onclick: async () => { o.files.push(...(await pickFiles()).filter(isImageFile)); renderPhotos(); refresh(); }, 'aria-label': t('addPhotos') }, icon('plus', 24), h('small', null, t('addPhotos'))));
+  };
+  const refresh = () => {
+    layoutBtns.forEach((b, i) => b.classList.toggle('active', LAYOUTS[i] === o.layout));
+    sizeBtns.forEach((b, i) => b.classList.toggle('active', COLLAGE_SIZES[i] === o.size));
+    const need = o.layout.n;
+    countEl.textContent = need ? t('collageCount', { n: o.files.length, need }) : t('collageCountFree', { n: o.files.length });
+  };
+  renderPhotos(); refresh();
+  const body = h('div', { class: 'collage-dialog form' },
+    h('h3', { class: 'panel-title' }, t('layout')),
+    h('div', { class: 'layout-grid' }, layoutBtns),
+    h('h3', { class: 'panel-title' }, t('photos'), ' ', countEl),
+    photosRow,
+    h('h3', { class: 'panel-title' }, t('size')),
+    h('div', { class: 'chips' }, sizeBtns),
+    slider(binder, { label: t('spacing'), min: 0, max: 80, def: 16, get: () => o.spacing, set: (v) => { o.spacing = v; } }),
+    slider(binder, { label: t('cornerRadius'), min: 0, max: 120, def: 0, get: () => o.radius, set: (v) => { o.radius = v; } }),
+    colorPicker(binder, { label: t('backgroundColor'), get: () => o.background, set: (v) => { o.background = v; } }));
+  const ok = await modal({ title: t('collage'), body, wide: true, actions: [{ label: t('cancel'), value: false }, { label: t('create'), value: true, primary: true }] });
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  if (!ok) return;
+  if (!o.files.length) { toast(t('collageNeedsPhotos'), { type: 'error' }); return; }
+  const busy = toast(t('opening'), { timeout: 0 });
+  try {
+    const files = o.layout.n ? o.files.slice(0, o.layout.n) : o.files.slice(0, 12);
+    const p = await createCollage({ layout: o.layout, files, size: o.size, spacing: o.spacing, radius: o.radius, background: o.background, name: t('collage') });
+    await openEditor(p);
+    if (o.layout.n && o.files.length < o.layout.n) toast(t('collageRepeated'), { timeout: 5000 });
+  } catch (e) {
+    console.error(e);
+    toast(t('imageLoadFailed', { name: '' }), { type: 'error' });
+  } finally { busy.remove(); }
 }

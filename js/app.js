@@ -83,6 +83,10 @@ const TOOLS = [
   { id: 'shapes', icon: 'shapes', key: 'U' },
   { id: 'adjust', icon: 'adjust', key: 'A' },
   { id: 'looks', icon: 'looks', key: 'L' },
+  { id: 'effects', icon: 'effects', key: 'F' },
+  { id: 'stickers', icon: 'sticker', key: 'S' },
+  { id: 'draw', icon: 'brush', key: 'B' },
+  { id: 'erase', icon: 'eraser', key: 'E' },
   { id: 'crop', icon: 'crop', key: 'C' },
   { id: 'canvas', icon: 'canvas' },
   { id: 'layers', icon: 'layers', mobileOnly: true },
@@ -94,8 +98,8 @@ function chooseTool(id) {
   if (id === 'layers') { setSideTab('layers'); expandSide(true); return; }
   const l = selectedLayer();
   // Auto-select a suitable layer so the tool is immediately useful.
-  if (['adjust', 'looks', 'crop'].includes(id) && l?.type !== 'image') {
-    const img = [...state.doc.layers].reverse().find((x) => x.type === 'image' && !x.locked);
+  if (['adjust', 'looks', 'crop', 'effects', 'erase'].includes(id) && (l?.type !== 'image' || (id === 'effects' && l.kind === 'drawing'))) {
+    const img = [...state.doc.layers].reverse().find((x) => x.type === 'image' && !x.locked && x.kind !== 'drawing');
     if (img) E.select(img.id);
   }
   if (id === 'text' && l?.type !== 'text') { E.addText(); state.focusText = true; }
@@ -246,7 +250,7 @@ function layerMenu(x, y, l) {
 async function openExport() {
   if (!state.doc) return;
   const s = state.settings;
-  const o = { format: s.exportFormat, quality: Math.round(s.exportQuality * 100), scale: 1, transparent: state.doc.background.type !== 'color', dpi: s.dpi, name: state.project.name };
+  const o = { format: s.exportFormat, quality: Math.round(s.exportQuality * 100), scale: 1, transparent: state.doc.background.type === 'transparent', dpi: s.dpi, name: state.project.name };
   const binder = new Binder();
   const dims = h('strong', { class: 'export-dims' });
   const nameIn = h('input', { class: 'input', type: 'text', value: o.name });
@@ -378,7 +382,7 @@ function openHelp() {
     ['Ctrl+E', t('exportImage')], ['Ctrl+O', t('addPhoto')], ['Ctrl+D', t('duplicate')], ['Delete', t('delete')],
     ['← ↑ → ↓', t('nudge')], ['Shift + ←↑→↓', t('nudge10')], ['[ / ]', t('sendBackward') + ' / ' + t('bringForward')],
     ['Ctrl+0', t('fitView')], ['Ctrl+1', '100%'], ['Ctrl + / −', t('zoom')], [t('spaceDrag'), t('pan')],
-    ['V T U A L C', t('toolKeys')], ['Esc', t('deselect')], ['Shift', t('shiftHint')], ['Alt', t('altHint')],
+    ['V T U A L F S B E C', t('toolKeys')], ['Esc', t('deselect')], ['Shift', t('shiftHint')], ['Alt', t('altHint')],
   ];
   const body = h('div', { class: 'help' },
     h('h3', { class: 'panel-title' }, t('gettingStarted')),
@@ -541,6 +545,15 @@ async function boot() {
       else if (l.type === 'image') openCropDialog(l);
       else if (l.type === 'shape') { E.setTool('shapes'); expandSide(true); }
     },
+    onPicked: () => { renderPanel(); toast(t('colorPicked'), { timeout: 1500 }); },
+    onPaintBlocked: () => toast(state.tool === 'erase' ? t('eraseNeedsImage') : t('layerLocked')),
+  });
+  bus.on('tool', () => {
+    const painting = state.tool === 'draw' || state.tool === 'erase';
+    E.stage.hideHandles = painting;
+    if (!painting) { state.picking = false; E.stage.brushCursor = null; $('stage').style.cursor = ''; }
+    E.stage.requestRender();
+    updateRail();
   });
   setupEditorChrome();
   buildRail();

@@ -1,4 +1,5 @@
 // Interface translations (Arabic RTL / English LTR).
+import { en2, ar2 } from './i18n-studio.js';
 const en = {
   appName: 'Photo Studio Pro',
   tagline: 'Photo editor & graphic design studio — works offline',
@@ -117,7 +118,7 @@ const en = {
   gest3: 'Double-tap text to edit it, double-tap a photo to crop it.', gest4: 'Long-press a layer for more actions.',
   gest5: 'Drag an empty area to move the canvas.',
   shortcuts: 'Keyboard shortcuts', nudge: 'Move 1 px', nudge10: 'Move 10 px', spaceDrag: 'Space + drag', pan: 'Pan',
-  toolKeys: 'Select, Text, Shapes, Adjust, Looks, Crop', deselect: 'Deselect',
+  toolKeys: 'Select, Text, Shapes, Adjust, Looks, Effects, Stickers, Brush, Erase, Crop', deselect: 'Deselect',
   shiftHint: 'While resizing: free/keep proportions; while rotating: 15° steps', altHint: 'While moving: disable snapping',
   offlineUse: 'Working offline',
   offlineHelp: 'After the first visit the whole app is stored on your device. Install it (Add to Home Screen / Install app) and it opens without internet. Projects are saved in this browser; use “Back up all projects” in Settings to keep a copy.',
@@ -241,7 +242,7 @@ const ar = {
   gest3: 'انقر مرتين على النص لتعديله، ومرتين على الصورة لقصها.', gest4: 'اضغط مطولًا على طبقة لمزيد من الإجراءات.',
   gest5: 'اسحب منطقة فارغة لتحريك اللوحة.',
   shortcuts: 'اختصارات لوحة المفاتيح', nudge: 'تحريك 1 بكسل', nudge10: 'تحريك 10 بكسل', spaceDrag: 'مسافة + سحب', pan: 'تحريك العرض',
-  toolKeys: 'تحديد، نص، أشكال، ضبط، أنماط، قص', deselect: 'إلغاء التحديد',
+  toolKeys: 'تحديد، نص، أشكال، ضبط، أنماط، تأثيرات، ملصقات، فرشاة، ممحاة، قص', deselect: 'إلغاء التحديد',
   shiftHint: 'عند تغيير الحجم: حر/حفظ النسبة؛ عند التدوير: خطوات 15°', altHint: 'عند التحريك: إيقاف الالتقاط',
   offlineUse: 'العمل دون اتصال',
   offlineHelp: 'بعد الزيارة الأولى يُحفظ التطبيق كاملًا على جهازك. ثبّته (إضافة إلى الشاشة الرئيسية / تثبيت التطبيق) ليفتح دون إنترنت. تُحفظ المشاريع في هذا المتصفح؛ استخدم «نسخ احتياطي لكل المشاريع» من الإعدادات للاحتفاظ بنسخة.',
@@ -252,6 +253,8 @@ const BLEND_NAMES = {
   ar: { 'source-over': 'عادي', multiply: 'ضرب', screen: 'تفتيح الشاشة', overlay: 'تراكب', darken: 'تغميق', lighten: 'تفتيح', 'color-dodge': 'مراوغة اللون', 'color-burn': 'حرق اللون', 'hard-light': 'ضوء قوي', 'soft-light': 'ضوء ناعم', difference: 'الفرق', exclusion: 'استبعاد', hue: 'تدرج اللون', saturation: 'التشبع', color: 'اللون', luminosity: 'الإضاءة', lighter: 'إضافة' },
 };
 
+Object.assign(en, en2);
+Object.assign(ar, ar2);
 const dicts = { en, ar };
 let lang = 'en';
 

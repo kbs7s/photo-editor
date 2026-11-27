@@ -1,6 +1,7 @@
 // Pure pixel-processing engine. No DOM access, so it can run inside a Web Worker.
 // All adjustments are non-destructive parameters stored on the image layer and
 // re-applied to the original pixels whenever they change.
+import { applyEffect } from './effects-engine.js';
 
 export const ADJUSTMENT_GROUPS = [
   {
@@ -67,12 +68,12 @@ export const LOOKS = [
 export function isNeutral(adj) {
   if (!adj) return true;
   for (const k of ADJUSTMENT_KEYS) if (adj[k]) return false;
-  return true;
+  return !(adj.fx && adj.fx.id && adj.fx.amount);
 }
 
 export function adjKey(adj) {
   if (!adj) return '';
-  return ADJUSTMENT_KEYS.map((k) => adj[k] || 0).join(',');
+  return ADJUSTMENT_KEYS.map((k) => adj[k] || 0).join(',') + (adj.fx ? JSON.stringify(adj.fx) : '');
 }
 
 const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
@@ -166,6 +167,8 @@ function buildChannelLUT(adj, channelGain) {
 export function processImageData(data, w, h, adj, seed = 1) {
   if (isNeutral(adj)) return data;
   const size = Math.max(w, h);
+  const toneNeutral = ADJUSTMENT_KEYS.every((k) => !adj[k]);
+  if (toneNeutral) { applyEffect(data, w, h, adj.fx, seed); return data; }
 
   // 1. Spatial operations.
   if (adj.blur > 0) {
@@ -297,5 +300,6 @@ export function processImageData(data, w, h, adj, seed = 1) {
       data[i] = r; data[i + 1] = g; data[i + 2] = b; // Uint8ClampedArray clamps
     }
   }
+  if (adj.fx) applyEffect(data, w, h, adj.fx, seed);
   return data;
 }

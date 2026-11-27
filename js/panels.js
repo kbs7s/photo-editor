@@ -18,7 +18,15 @@ import { renderLayerThumb } from './canvas-engine.js';
 import { assets } from './asset-store.js';
 import { openCropDialog, openCanvasSizeDialog, openResizeDialog, rotateCanvas, flipCanvas, canvasToLayer } from './image-editor.js';
 import { importFontFile } from './fonts.js';
-import { resizeCanvas } from './layer-manager.js';
+import { resizeCanvas, createImageLayer, createTextLayer, addLayer, coverCrop } from './layer-manager.js';
+import { EFFECTS, EFFECT_CONTROLS } from './effects-engine.js';
+import { PATTERNS, paintBackground } from './canvas-engine.js';
+import { addAssetFromBlob } from './asset-store.js';
+import {
+  STICKER_SETS, EMOJI, stickerSvg, svgBlob, listUserStickers, addUserStickers, deleteUserSticker, recentStickers, pushRecentSticker,
+} from './stickers.js';
+import { brush, saveBrush, BRUSH_TYPES, clearMask, newDrawingLayer } from './drawing-engine.js';
+import { confirmDialog } from './ui-manager.js';
 
 const L = () => selectedLayer();
 let binder = new Binder();
@@ -41,7 +49,7 @@ export function initPanels() {
 
 function currentKey() {
   const l = L();
-  return [state.tool, l?.id || '', l?.type || '', l?.shape || '', l?.fillMode || '', l?.shadow?.enabled, l?.bg?.enabled, l?.stroke?.width > 0, state.doc?.background.type].join('|');
+  return [state.tool, l?.id || '', l?.type || '', l?.shape || '', l?.fillMode || '', l?.shadow?.enabled, l?.bg?.enabled, l?.stroke?.width > 0, state.doc?.background.type, state.doc?.background.gradient?.kind, l?.adjustments?.fx?.id, l?.border?.width > 0, l?.extrude?.depth > 0, l?.stroke2?.width > 0, !!l?.maskId, l?.kind].join('|');
 }
 
 function maybeRebuild() {
@@ -70,6 +78,10 @@ export function renderPanel() {
     case 'looks': content = l?.type === 'image' ? looksPanel() : emptyPanel('image'); break;
     case 'crop': content = l?.type === 'image' ? cropPanel() : emptyPanel('image'); break;
     case 'canvas': content = designPanel(true); break;
+    case 'effects': content = l?.type === 'image' && l.kind !== 'drawing' ? effectsPanel() : emptyPanel('image'); break;
+    case 'stickers': content = stickersPanel(); break;
+    case 'draw': content = drawPanel(); break;
+    case 'erase': content = l?.type === 'image' ? erasePanel() : emptyPanel('image'); break;
     default: content = l ? layerPanel() : designPanel(false);
   }
   const scrollTop = propsEl.scrollTop;
@@ -104,16 +116,7 @@ function designPanel(full) {
   const parts = [
     section(t('design'),
       h('div', { class: 'info-row' }, h('span', { class: 'muted' }, t('size')), h('strong', null, `${d.width} × ${d.height} px`)),
-      toggle(binder, {
-        label: t('transparentBg'),
-        get: () => state.doc.background.type !== 'color',
-        set: (v) => { state.doc.background.type = v ? 'transparent' : 'color'; E.commit(); renderPanel(); },
-      }),
-      state.doc.background.type === 'color' ? colorPicker(binder, {
-        label: t('backgroundColor'),
-        get: () => state.doc.background.color,
-        set: (v, final) => { state.doc.background.color = v; if (final) E.commit(); else E.live(); },
-      }) : null),
+      ...backgroundControls()),
     section(t('canvas'),
       h('div', { class: 'btn-grid' },
         button(t('canvasSize'), openCanvasSizeDialog, { iconName: 'canvas' }),
@@ -143,7 +146,9 @@ function layerPanel() {
     image: [
       button(t('adjust'), () => E.setTool('adjust'), { iconName: 'adjust' }),
       button(t('looks'), () => E.setTool('looks'), { iconName: 'looks' }),
+      button(t('tool_effects'), () => E.setTool('effects'), { iconName: 'effects' }),
       button(t('crop'), () => openCropDialog(), { iconName: 'crop' }),
+      button(t('tool_erase'), () => E.setTool('erase'), { iconName: 'eraser' }),
     ],
     text: [button(t('editText'), () => E.setTool('text'), { iconName: 'text', cls: 'btn-primary' })],
     shape: [button(t('shapeStyle'), () => E.setTool('shapes'), { iconName: 'shapes', cls: 'btn-primary' })],
@@ -152,9 +157,10 @@ function layerPanel() {
   return h('div', null,
     section(null,
       h('div', { class: 'layer-head' }, h('span', { class: 'badge' }, t('type_' + l.type)), h('strong', { class: 'ellipsis' }, layerName(l))),
-      h('div', { class: 'btn-grid' }, typeActions)),
+      h('div', { class: 'btn-grid' }, l.kind === 'drawing' ? [button(t('tool_draw'), () => E.setTool('draw'), { iconName: 'brush', cls: 'btn-primary' })] : typeActions)),
     l.locked ? section(null, h('p', { class: 'muted' }, t('layerLocked')), button(t('unlock'), () => E.toggleLock(), { iconName: 'unlock' })) : null,
     transformSection(l),
+    l.type === 'image' && l.kind !== 'drawing' ? photoStyleSection() : null,
     section(t('appearance'),
       slider(binder, { label: t('opacity'), min: 0, max: 100, def: 100, unit: '%', get: () => Math.round((L()?.opacity ?? 1) * 100), set: setter((x, v) => { x.opacity = v / 100; }) }),
       selectBox(binder, {
@@ -256,7 +262,18 @@ function textPanel() {
         : colorPicker(binder, { label: t('color'), get: () => L()?.color, set: setter((x, v) => { x.color = v; }) })),
     section(t('outline'),
       slider(binder, { label: t('thickness'), min: 0, max: Math.max(10, Math.round(fs() * 0.25)), step: 0.5, def: 0, get: () => round(L()?.stroke?.width ?? 0, 1), set: setter((x, v) => { x.stroke.width = v; }) }),
-      L().stroke?.width > 0 ? colorPicker(binder, { label: t('outlineColor'), get: () => L()?.stroke?.color, set: setter((x, v) => { x.stroke.color = v; }) }) : null),
+      L().stroke?.width > 0 ? colorPicker(binder, { label: t('outlineColor'), get: () => L()?.stroke?.color, set: setter((x, v) => { x.stroke.color = v; }) }) : null,
+      slider(binder, { label: t('outline2'), min: 0, max: Math.max(10, Math.round(fs() * 0.4)), step: 0.5, def: 0, get: () => round(L()?.stroke2?.width ?? 0, 1), set: setter((x, v) => { x.stroke2 = { color: '#ffffff', ...(x.stroke2 || {}), width: v }; }) }),
+      L().stroke2?.width > 0 ? colorPicker(binder, { label: t('outline2Color'), get: () => L()?.stroke2?.color, set: setter((x, v) => { x.stroke2.color = v; }) }) : null),
+    section(t('curveText'),
+      slider(binder, { label: t('curve'), min: -360, max: 360, def: 0, unit: '°', get: () => L()?.curve ?? 0, set: setter((x, v) => { x.curve = v; }) }),
+      h('p', { class: 'muted small' }, t('curveHint'))),
+    section(t('extrude3d'),
+      slider(binder, { label: t('depth'), min: 0, max: Math.max(20, Math.round(fs() * 0.5)), def: 0, get: () => round(L()?.extrude?.depth ?? 0, 1), set: setter((x, v) => { x.extrude = { color: '#333333', angle: 45, ...(x.extrude || {}), depth: v }; }) }),
+      L().extrude?.depth > 0 ? [
+        colorPicker(binder, { label: t('color'), get: () => L()?.extrude?.color, set: setter((x, v) => { x.extrude.color = v; }) }),
+        slider(binder, { label: t('angle'), min: 0, max: 360, def: 45, unit: '°', get: () => L()?.extrude?.angle ?? 45, set: setter((x, v) => { x.extrude.angle = v; }) }),
+      ] : null),
     shadowSection(fs()),
     section(t('textBackground'),
       toggle(binder, { label: t('enabled'), get: () => !!L()?.bg?.enabled, set: setter((x, v) => { x.bg.enabled = v; }) }),
@@ -303,7 +320,7 @@ function shadowSection(fs) {
 function stylePreview(style) {
   const c = h('canvas', { width: 128, height: 72, class: 'style-canvas' });
   const ctx = c.getContext('2d');
-  const sample = { ...JSON.parse(JSON.stringify(L() || {})), text: state.settings.lang === 'ar' ? 'أبجد' : 'Abc', fontSize: 30, letterSpacing: 0, stroke: { width: 0, color: '#000' }, shadow: { enabled: false, color: '#000', opacity: 0, blur: 0, x: 0, y: 0 }, bg: { enabled: false, color: '#000', opacity: 0, padding: 0, radius: 0 }, gradient: { from: '#fff', to: '#000', angle: 90 } };
+  const sample = { ...JSON.parse(JSON.stringify(L() || {})), text: state.settings.lang === 'ar' ? 'أبجد' : 'Abc', fontSize: 30, letterSpacing: 0, stroke: { width: 0, color: '#000' }, shadow: { enabled: false, color: '#000', opacity: 0, blur: 0, x: 0, y: 0 }, bg: { enabled: false, color: '#000', opacity: 0, padding: 0, radius: 0 }, gradient: { from: '#fff', to: '#000', angle: 90 }, stroke2: { width: 0, color: '#fff' }, extrude: { depth: 0, color: '#333', angle: 45 }, curve: 0 };
   sample.fontFamily = style.fontFamily || sample.fontFamily || 'Cairo';
   applyTextStyle(sample, style);
   const lay = layoutText(sample);
@@ -433,7 +450,7 @@ function adjustPanel() {
   compare.addEventListener('contextmenu', (e) => e.preventDefault());
 
   const head = section(null, h('div', { class: 'row-between' }, compare,
-    button(t('resetAll'), () => { const l = L(); if (!l) return; l.adjustments = {}; l.look = null; E.commit(); }, { iconName: 'reset', cls: 'btn-sm' })));
+    button(t('resetAll'), () => { const l = L(); if (!l) return; l.adjustments = withFx({}, l); l.look = null; E.commit(); }, { iconName: 'reset', cls: 'btn-sm' })));
 
   const groups = ADJUSTMENT_GROUPS.map((g, gi) => {
     const det = h('details', { class: 'adj-group', open: gi === 0 || openGroups.has(g.id) },
@@ -481,14 +498,15 @@ function looksPanel() {
       onclick: () => {
         const x = L(); if (!x) return;
         x.look = look.id === 'none' ? null : { id: look.id, amount: x.look?.amount ?? 100 };
-        x.adjustments = look.id === 'none' ? {} : scaled(look, (x.look.amount) / 100);
+        x.adjustments = withFx(look.id === 'none' ? {} : scaled(look, (x.look.amount) / 100), x);
         E.commit(); update(); renderPanel();
       },
     }, lookThumb(l, look), h('span', null, t('look_' + look.id)));
     return b;
   });
   const update = () => items.forEach((b, i) => {
-    const cur = L()?.look?.id || (isNeutral(L()?.adjustments) ? 'none' : '');
+    const { fx, ...tone } = L()?.adjustments || {};
+    const cur = L()?.look?.id || (isNeutral(tone) ? 'none' : '');
     b.classList.toggle('active', LOOKS[i].id === cur);
   });
   binder.add(update); update();
@@ -501,11 +519,13 @@ function looksPanel() {
           if (!x.look) return;
           x.look.amount = v;
           const look = LOOKS.find((k) => k.id === x.look.id);
-          x.adjustments = scaled(look, v / 100);
+          x.adjustments = withFx(scaled(look, v / 100), x);
         }),
       }) : null,
       h('p', { class: 'muted small' }, t('looksHint'))));
 }
+
+const withFx = (adj, l) => (l.adjustments?.fx ? { ...adj, fx: l.adjustments.fx } : adj);
 
 // ---------------- Crop & rotate ----------------
 function cropPanel() {
@@ -631,4 +651,348 @@ function initLayerActions() {
     iconButton('down', t('sendBackward'), () => E.arrange('backward')),
     iconButton('copy', t('duplicate'), () => E.duplicate()),
     iconButton('trash', t('delete'), () => E.deleteLayer()));
+}
+
+// ---------------- Background studio ----------------
+const GRADIENT_PRESETS = [
+  ['#ff7a59', '#7b2ff7'], ['#00c6ff', '#0072ff'], ['#f7971e', '#ffd200'], ['#11998e', '#38ef7d'],
+  ['#fc466b', '#3f5efb'], ['#0f2027', '#2c5364'], ['#ee9ca7', '#ffdde1'], ['#c79a3a', '#3b2a12'],
+];
+
+function bgSet(fn) {
+  return (v, final) => { fn(state.doc.background, v); if (final) E.commit(); else E.live(); };
+}
+
+function backgroundControls() {
+  const bg = state.doc.background;
+  const type = bg.type;
+  const out = [segmented(binder, {
+    label: t('background'),
+    options: ['color', 'gradient', 'pattern', 'transparent'].map((v) => ({ value: v, label: t('bg_' + v) })),
+    get: () => state.doc.background.type,
+    set: (v) => {
+      const b = state.doc.background;
+      b.type = v;
+      if (v === 'gradient' && !b.gradient) b.gradient = { kind: 'linear', from: GRADIENT_PRESETS[0][0], to: GRADIENT_PRESETS[0][1], angle: 135 };
+      if (v === 'pattern' && !b.pattern) b.pattern = { kind: 'dots', color1: '#1f2937', color2: '#ffffff', size: 40 };
+      E.commit(); renderPanel();
+    },
+  })];
+  if (type === 'color') {
+    out.push(colorPicker(binder, { label: t('backgroundColor'), get: () => state.doc.background.color, set: bgSet((b, v) => { b.color = v; }) }));
+  } else if (type === 'gradient') {
+    out.push(
+      h('div', { class: 'chip-row' }, GRADIENT_PRESETS.map(([a, z]) => h('button', {
+        class: 'grad-chip', style: { background: `linear-gradient(135deg, ${a}, ${z})` }, title: `${a} → ${z}`, 'aria-label': `${a} → ${z}`,
+        onclick: () => { Object.assign(state.doc.background.gradient, { from: a, to: z }); E.commit(); },
+      }))),
+      segmented(binder, { options: [{ value: 'linear', label: t('linear') }, { value: 'radial', label: t('radial') }],
+        get: () => state.doc.background.gradient?.kind, set: (v) => { state.doc.background.gradient.kind = v; E.commit(); renderPanel(); } }),
+      h('div', { class: 'two-col' },
+        colorPicker(binder, { label: t('from'), get: () => state.doc.background.gradient?.from, set: bgSet((b, v) => { b.gradient.from = v; }) }),
+        colorPicker(binder, { label: t('to'), get: () => state.doc.background.gradient?.to, set: bgSet((b, v) => { b.gradient.to = v; }) })),
+      bg.gradient?.kind === 'linear' ? slider(binder, { label: t('angle'), min: 0, max: 360, def: 135, unit: '°', get: () => state.doc.background.gradient?.angle ?? 135, set: bgSet((b, v) => { b.gradient.angle = v; }) }) : null);
+  } else if (type === 'pattern') {
+    const tiles = PATTERNS.map((kind) => {
+      const c = h('canvas', { width: 56, height: 56, class: 'pattern-canvas' });
+      const btn = h('button', { class: 'pattern-item', title: t('pat_' + kind), 'aria-label': t('pat_' + kind), onclick: () => { state.doc.background.pattern.kind = kind; E.commit(); } }, c, h('small', null, t('pat_' + kind)));
+      return { kind, c, btn };
+    });
+    const update = () => {
+      const p = state.doc.background.pattern;
+      if (!p) return;
+      tiles.forEach(({ kind, c, btn }) => {
+        const x = c.getContext('2d');
+        x.setTransform(1, 0, 0, 1, 0, 0);
+        paintBackground(x, { width: 56, height: 56, background: { type: 'pattern', pattern: { ...p, kind, size: 16 } } });
+        btn.classList.toggle('active', p.kind === kind);
+      });
+    };
+    binder.add(update); update();
+    out.push(
+      h('div', { class: 'pattern-grid' }, tiles.map((x) => x.btn)),
+      h('div', { class: 'two-col' },
+        colorPicker(binder, { label: t('patternColor'), get: () => state.doc.background.pattern?.color1, set: bgSet((b, v) => { b.pattern.color1 = v; }) }),
+        colorPicker(binder, { label: t('backgroundColor'), get: () => state.doc.background.pattern?.color2, set: bgSet((b, v) => { b.pattern.color2 = v; }) })),
+      slider(binder, { label: t('patternSize'), min: 8, max: Math.max(80, Math.round(Math.min(state.doc.width, state.doc.height) / 4)), def: 40, get: () => state.doc.background.pattern?.size ?? 40, set: bgSet((b, v) => { b.pattern.size = v; }) }));
+  } else {
+    out.push(h('p', { class: 'muted small' }, t('transparentHint')));
+  }
+  return out;
+}
+
+// ---------------- Photo style (image layers) ----------------
+function photoStyleSection() {
+  const l = L();
+  const maxR = () => Math.max(10, Math.round(Math.min(L()?.w || 100, L()?.h || 100) / 2));
+  return section(t('photoStyle'),
+    slider(binder, { label: t('cornerRadius'), min: 0, max: maxR(), def: 0, get: () => round(L()?.radius ?? 0, 1), set: setter((x, v) => { x.radius = v; }) }),
+    slider(binder, { label: t('border'), min: 0, max: Math.max(10, Math.round(maxR() / 3)), def: 0, get: () => round(L()?.border?.width ?? 0, 1), set: setter((x, v) => { x.border = { color: '#ffffff', ...(x.border || {}), width: v }; }) }),
+    l.border?.width > 0 ? colorPicker(binder, { label: t('borderColor'), get: () => L()?.border?.color, set: setter((x, v) => { x.border.color = v; }) }) : null,
+    h('div', { class: 'btn-grid' },
+      button(t('replacePhoto'), replacePhoto, { iconName: 'image' }),
+      button(t('setAsBackground'), setAsBackground, { iconName: 'canvas' })));
+}
+
+function replacePhoto() {
+  const input = h('input', { type: 'file', accept: 'image/*' });
+  input.onchange = async () => {
+    const f = input.files[0];
+    const l = L();
+    if (!f || !l) return;
+    try {
+      const a = await addAssetFromBlob(f, f.name.replace(/\.[^.]+$/, ''));
+      l.assetId = a.id;
+      l.crop = coverCrop(a, l.w, l.h);
+      l.maskId = null;
+      l.name = a.name;
+      E.commit(); renderPanel();
+    } catch (e) {
+      console.error(e);
+      toast(t('imageLoadFailed', { name: f.name }), { type: 'error' });
+    }
+  };
+  input.click();
+}
+
+function setAsBackground() {
+  const l = L();
+  const a = l && assets.get(l.assetId);
+  if (!a) return;
+  const W = state.doc.width, H = state.doc.height;
+  Object.assign(l, { x: W / 2, y: H / 2, w: W, h: H, rotation: 0, crop: coverCrop(a, W, H), radius: 0 });
+  const arr = state.doc.layers;
+  arr.splice(arr.indexOf(l), 1);
+  arr.unshift(l);
+  E.commit();
+  toast(t('setAsBackgroundDone'));
+}
+
+// ---------------- Effects ----------------
+const fxThumbCache = new Map();
+function fxThumb(layer, fx) {
+  const a = assets.get(layer.assetId);
+  const c = h('canvas', { width: 80, height: 80, class: 'look-canvas' });
+  if (!a) return c;
+  const cr = layer.crop;
+  const key = `${a.id}|${cr.x},${cr.y},${cr.w},${cr.h}|${fx.id}`;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (fxThumbCache.has(key)) { ctx.putImageData(fxThumbCache.get(key), 0, 0); return c; }
+  const s = Math.max(80 / cr.w, 80 / cr.h);
+  const sw = 80 / s, sh = 80 / s;
+  ctx.drawImage(a.source, cr.x + (cr.w - sw) / 2, cr.y + (cr.h - sh) / 2, sw, sh, 0, 0, 80, 80);
+  const img = ctx.getImageData(0, 0, 80, 80);
+  if (fx.id !== 'none') {
+    try { processImageData(img.data, 80, 80, { fx: { id: fx.id, ...fx.params, amount: 100 } }, 7); } catch (e) { console.warn(e); }
+  }
+  ctx.putImageData(img, 0, 0);
+  if (fxThumbCache.size > 200) fxThumbCache.clear();
+  fxThumbCache.set(key, img);
+  return c;
+}
+
+const FX_RANGES = { size: [1, 100], levels: [2, 12], edges: [0, 100] };
+
+function effectsPanel() {
+  const l = L();
+  const list = [{ id: 'none', params: {} }, ...EFFECTS];
+  const items = list.map((fx) => h('button', {
+    class: 'look-item',
+    onclick: () => {
+      const x = L(); if (!x) return;
+      const adj = { ...(x.adjustments || {}) };
+      if (fx.id === 'none') delete adj.fx;
+      else adj.fx = { id: fx.id, ...fx.params };
+      x.adjustments = adj;
+      E.commit(); renderPanel();
+    },
+  }, fxThumb(l, fx), h('span', null, t('fx_' + fx.id))));
+  const update = () => items.forEach((b, i) => b.classList.toggle('active', list[i].id === (L()?.adjustments?.fx?.id || 'none')));
+  binder.add(update); update();
+  const fx = l.adjustments?.fx;
+  const fxSet = (key) => setter((x, v) => { if (!x.adjustments?.fx) return; x.adjustments = { ...x.adjustments, fx: { ...x.adjustments.fx, [key]: v } }; });
+  const def = fx && EFFECTS.find((e) => e.id === fx.id)?.params;
+  const controls = fx ? [
+    slider(binder, { label: t('intensity'), min: 0, max: 100, def: def?.amount ?? 100, unit: '%', get: () => L()?.adjustments?.fx?.amount ?? 100, set: fxSet('amount') }),
+    ...(EFFECT_CONTROLS[fx.id] || []).map((k) => (k.startsWith('color')
+      ? colorPicker(binder, { label: t('fxp_' + k), get: () => L()?.adjustments?.fx?.[k], set: fxSet(k) })
+      : slider(binder, { label: t('fxp_' + k), min: FX_RANGES[k][0], max: FX_RANGES[k][1], def: def?.[k] ?? 0, get: () => L()?.adjustments?.fx?.[k] ?? def?.[k] ?? 0, set: fxSet(k) }))),
+  ] : [];
+  return h('div', null,
+    section(t('tool_effects'), h('div', { class: 'look-grid' }, items), ...controls,
+      h('p', { class: 'muted small' }, t('effectsHint'))));
+}
+
+// ---------------- Stickers ----------------
+const stickerPrefs = { set: 'decor', color: '#ff6b4a', accent: '#ffffff', ...(() => { try { return JSON.parse(localStorage.getItem('psp.stickerPrefs')) || {}; } catch { return {}; } })() };
+const saveStickerPrefs = () => { try { localStorage.setItem('psp.stickerPrefs', JSON.stringify(stickerPrefs)); } catch { /* ignore */ } };
+const svgUrl = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+const userStickerUrls = new Map();
+
+function findSticker(ref) {
+  const [kind, a, b] = ref.split(':');
+  if (kind === 'set') { const s = STICKER_SETS.find((x) => x.id === a); return s?.items[b] ? { kind, svg: s.items[b], set: a, id: b } : null; }
+  if (kind === 'emoji') return { kind, ch: ref.slice(6) };
+  if (kind === 'user') return { kind, id: a };
+  return null;
+}
+
+async function insertSticker(ref) {
+  const st = findSticker(ref);
+  if (!st) return;
+  const doc = state.doc;
+  if (st.kind === 'emoji') {
+    const l = createTextLayer(doc, { text: st.ch, fontFamily: 'system-ui', fontSize: Math.round(Math.min(doc.width, doc.height) * 0.18), align: 'center' });
+    l.name = st.ch;
+    syncTextBox(l);
+    addLayer(doc, l); E.select(l.id); E.commit();
+    pushRecentSticker(ref);
+    return;
+  }
+  let blob, name, meta = null;
+  if (st.kind === 'set') {
+    blob = svgBlob(stickerSvg(st.svg, stickerPrefs.color, stickerPrefs.accent));
+    name = t('stk_' + st.id); meta = { ref, color: stickerPrefs.color, accent: stickerPrefs.accent };
+  } else {
+    const rec = (await listUserStickers()).find((x) => x.id === st.id);
+    if (!rec) return;
+    blob = rec.blob; name = rec.name;
+  }
+  try {
+    const a = await addAssetFromBlob(blob, name);
+    const l = createImageLayer(a, doc, { fit: false });
+    const s = (Math.min(doc.width, doc.height) * 0.35) / Math.max(a.width, a.height);
+    l.w = a.width * s; l.h = a.height * s;
+    if (meta) l.sticker = meta;
+    addLayer(doc, l); E.select(l.id); E.commit();
+    pushRecentSticker(ref);
+  } catch (e) {
+    console.error(e);
+    toast(t('imageLoadFailed', { name }), { type: 'error' });
+  }
+}
+
+/** Re-colour the selected built-in sticker with the current colours. */
+async function recolorSelected() {
+  const l = L();
+  const st = l?.sticker && findSticker(l.sticker.ref);
+  if (!st || st.kind !== 'set') return;
+  const a = await addAssetFromBlob(svgBlob(stickerSvg(st.svg, stickerPrefs.color, stickerPrefs.accent)), l.name);
+  l.assetId = a.id;
+  l.crop = { x: 0, y: 0, w: a.width, h: a.height };
+  l.sticker = { ...l.sticker, color: stickerPrefs.color, accent: stickerPrefs.accent };
+  E.commit();
+}
+
+function stickerTile(ref, title) {
+  const st = findSticker(ref);
+  if (!st) return null;
+  let content;
+  if (st.kind === 'set') content = h('img', { src: svgUrl(stickerSvg(st.svg, stickerPrefs.color, stickerPrefs.accent)), alt: '', draggable: false });
+  else if (st.kind === 'emoji') content = h('span', { class: 'emoji' }, st.ch);
+  else content = h('img', { src: userStickerUrls.get(st.id) || '', alt: '', draggable: false, dataset: { uid: st.id } });
+  return h('button', { class: 'sticker-item', title, 'aria-label': title, onclick: () => insertSticker(ref) }, content);
+}
+
+function stickersPanel() {
+  const l = L();
+  const isSticker = !!l?.sticker;
+  const colorSet = (key) => async (v, final) => {
+    stickerPrefs[key] = v;
+    if (!final) return;
+    saveStickerPrefs();
+    if (isSticker) await recolorSelected();
+    renderPanel();
+  };
+  const setTabs = h('div', { class: 'chip-row chips' }, [...STICKER_SETS.map((s) => s.id), 'emoji', 'mine'].map((id) => h('button', {
+    class: `chip ${stickerPrefs.set === id ? 'active' : ''}`,
+    onclick: () => { stickerPrefs.set = id; saveStickerPrefs(); renderPanel(); },
+  }, t('stkset_' + id))));
+
+  let grid;
+  if (stickerPrefs.set === 'emoji') {
+    grid = h('div', { class: 'sticker-grid emoji-grid' }, EMOJI.map((e) => stickerTile('emoji:' + e, e)));
+  } else if (stickerPrefs.set === 'mine') {
+    grid = h('div', { class: 'sticker-grid' }, h('p', { class: 'muted small' }, t('loading')));
+    listUserStickers().then((list) => {
+      if (!list.length) { grid.replaceChildren(h('p', { class: 'muted small' }, t('noUserStickers'))); return; }
+      grid.replaceChildren(...list.map((rec) => {
+        if (!userStickerUrls.has(rec.id)) userStickerUrls.set(rec.id, URL.createObjectURL(rec.blob));
+        return h('div', { class: 'style-item-wrap' }, stickerTile('user:' + rec.id, rec.name),
+          h('button', { class: 'style-del', title: t('delete'), 'aria-label': t('delete'), onclick: async () => {
+            if (!(await confirmDialog(t('confirmDeleteSticker', { name: rec.name }), { danger: true, okLabel: t('delete') }))) return;
+            await deleteUserSticker(rec.id);
+            URL.revokeObjectURL(userStickerUrls.get(rec.id)); userStickerUrls.delete(rec.id);
+            renderPanel();
+          } }, icon('close', 14)));
+      }));
+    });
+  } else {
+    const set = STICKER_SETS.find((s) => s.id === stickerPrefs.set) || STICKER_SETS[0];
+    grid = h('div', { class: 'sticker-grid' }, Object.keys(set.items).map((id) => stickerTile(`set:${set.id}:${id}`, t('stk_' + id))));
+  }
+
+  const recent = recentStickers().filter((r) => !r.startsWith('user:') || userStickerUrls.has(r.slice(5)));
+  return h('div', null,
+    isSticker ? section(null, h('p', { class: 'muted small' }, t('stickerRecolorHint'))) : null,
+    section(t('stickerColors'), h('div', { class: 'two-col' },
+      colorPicker(binder, { label: t('mainColor'), get: () => stickerPrefs.color, set: colorSet('color') }),
+      colorPicker(binder, { label: t('accentColor'), get: () => stickerPrefs.accent, set: colorSet('accent') }))),
+    recent.length ? section(t('recent'), h('div', { class: 'sticker-grid' }, recent.map((r) => stickerTile(r, '')))) : null,
+    section(t('tool_stickers'), setTabs, grid,
+      stickerPrefs.set === 'mine' ? button(t('importStickers'), importStickers, { iconName: 'upload', cls: 'btn-sm' }) : null,
+      h('p', { class: 'muted small' }, t('stickersHint'))));
+}
+
+function importStickers() {
+  const input = h('input', { type: 'file', accept: 'image/png,image/webp,image/svg+xml,.png,.webp,.svg', multiple: true });
+  input.onchange = async () => {
+    const added = await addUserStickers([...input.files]);
+    toast(added.length ? t('stickersImported', { n: added.length }) : t('noImagesFound'), { type: added.length ? 'success' : 'error' });
+    stickerPrefs.set = 'mine'; saveStickerPrefs();
+    renderPanel();
+  };
+  input.click();
+}
+
+// ---------------- Drawing ----------------
+const BRUSH_ICONS = { pencil: 'pencil', brush: 'brush', marker: 'marker', airbrush: 'spray', line: 'lineTool', eraser: 'eraser' };
+const brushSet = (key, map = (v) => v) => (v, final) => { brush[key] = map(v); if (final) saveBrush(); };
+
+function drawPanel() {
+  const type = brush.type;
+  const l = L();
+  const onDrawing = l?.kind === 'drawing';
+  const types = h('div', { class: 'brush-grid' }, BRUSH_TYPES.map((id) => h('button', {
+    class: `brush-item ${type === id ? 'active' : ''}`, 'aria-pressed': type === id,
+    onclick: () => { brush.type = id; saveBrush(); renderPanel(); },
+  }, icon(BRUSH_ICONS[id], 22), h('small', null, t('brush_' + id)))));
+  return h('div', null,
+    section(t('brushes'), types,
+      slider(binder, { label: t('brushSize'), min: 1, max: 300, def: 24, get: () => brush.size, set: brushSet('size') }),
+      type !== 'eraser' ? slider(binder, { label: t('opacity'), min: 1, max: 100, def: 100, unit: '%', get: () => brush.opacity, set: brushSet('opacity') }) : null,
+      ['brush', 'eraser'].includes(type) ? slider(binder, { label: t('hardness'), min: 0, max: 100, def: 70, unit: '%', get: () => brush.hardness, set: brushSet('hardness') }) : null,
+      type !== 'eraser' ? colorPicker(binder, { label: t('color'), get: () => brush.color, set: brushSet('color') }) : null,
+      type !== 'eraser' ? button(t('eyedropper'), () => { state.picking = true; toast(t('eyedropperHint')); }, { iconName: 'dropper', cls: 'btn-sm' }) : null,
+      toggle(binder, { label: t('penPressure'), get: () => brush.pressure, set: brushSet('pressure') })),
+    section(t('drawingLayer'),
+      h('p', { class: 'muted small' }, onDrawing ? t('drawingOnLayer') : t('drawingNewLayer')),
+      h('div', { class: 'btn-grid' },
+        button(t('newDrawingLayer'), () => newDrawingLayer(), { iconName: 'plus' }),
+        button(t('done'), () => E.setTool('select'), { iconName: 'check', cls: 'btn-primary' }))));
+}
+
+// ---------------- Eraser / mask ----------------
+function erasePanel() {
+  const l = L();
+  return h('div', null,
+    section(t('tool_erase'),
+      segmented(binder, { options: [{ value: 'erase', label: t('maskErase') }, { value: 'restore', label: t('maskRestore') }],
+        get: () => brush.maskMode, set: (v) => { brush.maskMode = v; saveBrush(); } }),
+      slider(binder, { label: t('brushSize'), min: 2, max: 500, def: 60, get: () => brush.maskSize, set: brushSet('maskSize') }),
+      slider(binder, { label: t('hardness'), min: 0, max: 100, def: 50, unit: '%', get: () => brush.maskHardness, set: brushSet('maskHardness') }),
+      h('p', { class: 'muted small' }, t('eraseHint'))),
+    section(null, h('div', { class: 'btn-grid' },
+      l.maskId ? button(t('resetMask'), () => clearMask(), { iconName: 'reset' }) : null,
+      button(t('done'), () => E.setTool('select'), { iconName: 'check', cls: 'btn-primary' }))));
 }

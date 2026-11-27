@@ -60,7 +60,7 @@ export async function putAssetRecord(rec) {
 }
 
 export async function ensureDocAssets(doc) {
-  const ids = [...new Set(doc.layers.filter((l) => l.type === 'image').map((l) => l.assetId))];
+  const ids = [...new Set(doc.layers.flatMap((l) => [l.assetId, l.maskId]).filter(Boolean))];
   await Promise.all(ids.map((id) => loadAsset(id).catch(() => null)));
 }
 
@@ -72,4 +72,24 @@ export function releaseUnused(keepIds) {
       assets.delete(id);
     }
   }
+}
+
+/** Register a canvas as a new asset right away; its PNG blob is stored in the background. */
+export function addAssetFromCanvas(canvas, name = '') {
+  const id = uid();
+  const rec = { id, blob: null, type: 'image/png', name, width: canvas.width, height: canvas.height, created: Date.now() };
+  const entry = { ...rec, source: canvas };
+  entry.ready = new Promise((resolve) => {
+    canvas.toBlob(async (blob) => {
+      try { rec.blob = blob; entry.blob = blob; await db.put('assets', rec); } catch (e) { console.error(e); }
+      resolve();
+    }, 'image/png');
+  });
+  assets.set(id, entry);
+  return entry;
+}
+
+/** Wait until background asset writes have finished (before saving a project). */
+export async function flushAssetWrites() {
+  await Promise.all([...assets.values()].map((a) => a.ready).filter(Boolean));
 }

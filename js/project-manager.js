@@ -3,7 +3,7 @@ import { db } from './storage-manager.js';
 import { uid, canvasToBlob, blobToDataURL, dataURLToBlob, deepClone } from './utils.js';
 import { createDoc } from './layer-manager.js';
 import { renderForExport } from './export-engine.js';
-import { ensureDocAssets, putAssetRecord } from './asset-store.js';
+import { ensureDocAssets, putAssetRecord, flushAssetWrites } from './asset-store.js';
 
 export const FILE_FORMAT = 'photo-studio-pro';
 export const FILE_EXT = 'pspro';
@@ -25,6 +25,7 @@ async function makeThumbnail(doc) {
 }
 
 export async function saveProject(project, { thumbnail = true } = {}) {
+  await flushAssetWrites();
   project.updated = Date.now();
   const rec = {
     id: project.id,
@@ -81,7 +82,7 @@ export async function deleteProject(id) {
 export async function collectGarbage(extraKeep = []) {
   const projects = await db.getAll('projects');
   const keep = new Set(extraKeep);
-  for (const p of projects) for (const l of p.doc.layers) if (l.assetId) keep.add(l.assetId);
+  for (const p of projects) for (const l of p.doc.layers) { if (l.assetId) keep.add(l.assetId); if (l.maskId) keep.add(l.maskId); }
   const keys = await db.getAllKeys('assets');
   for (const k of keys) if (!keep.has(k)) await db.delete('assets', k);
 }
@@ -89,7 +90,7 @@ export async function collectGarbage(extraKeep = []) {
 // ---- Portable project file (.pspro): JSON with embedded assets ----
 
 export async function exportProjectFile(project) {
-  const ids = [...new Set(project.doc.layers.filter((l) => l.assetId).map((l) => l.assetId))];
+  const ids = [...new Set(project.doc.layers.flatMap((l) => [l.assetId, l.maskId]).filter(Boolean))];
   const embedded = {};
   for (const id of ids) {
     const rec = await db.get('assets', id);
@@ -119,10 +120,10 @@ export async function exportAllProjects() {
   const projects = await listProjects();
   const assetsOut = {};
   for (const p of projects) {
-    for (const l of p.doc.layers) {
-      if (!l.assetId || assetsOut[l.assetId]) continue;
-      const rec = await db.get('assets', l.assetId);
-      if (rec) assetsOut[l.assetId] = { type: rec.type, name: rec.name, width: rec.width, height: rec.height, data: await blobToDataURL(rec.blob) };
+ for (const id of p.doc.layers.flatMap((l) => [l.assetId, l.maskId]).filter(Boolean)) {
+      if (assetsOut[id]) continue;
+      const rec = await db.get('assets', id);
+      if (rec) assetsOut[id] = { type: rec.type, name: rec.name, width: rec.width, height: rec.height, data: await blobToDataURL(rec.blob) };
     }
   }
   const payload = {

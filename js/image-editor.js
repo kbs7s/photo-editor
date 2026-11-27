@@ -25,7 +25,9 @@ export async function openCropDialog(layer = selectedLayer()) {
   const b = layerAABB(layer);
   const coversCanvas = state.doc.layers.length === 1 ||
     (Math.abs(b.w - state.doc.width) < 2 && Math.abs(b.h - state.doc.height) < 2);
-  const opts = { fitCanvas: coversCanvas };
+  const isCell = !!layer.cell;
+  const opts = { fitCanvas: coversCanvas && !isCell };
+  if (isCell) ratio = layer.w / layer.h; // collage cell: the frame stays, only the framing changes
 
   const canvas = h('canvas', { class: 'crop-canvas' });
   const wrap = h('div', { class: 'crop-wrap' }, canvas);
@@ -154,7 +156,7 @@ export async function openCropDialog(layer = selectedLayer()) {
   const binder = new Binder();
   const body = h('div', { class: 'crop-dialog' },
     wrap,
-    h('div', { class: 'crop-tools' },
+    isCell ? h('div', { class: 'crop-tools' }, h('p', { class: 'muted small' }, t('cellCropHint')), sizeLabel) : h('div', { class: 'crop-tools' },
       chips,
       h('div', { class: 'crop-row' },
         sizeLabel,
@@ -173,6 +175,7 @@ export async function openCropDialog(layer = selectedLayer()) {
   if (!ok) return;
 
   crop = { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.max(1, Math.round(crop.w)), h: Math.max(1, Math.round(crop.h)) };
+  if (isCell) { layer.crop = crop; commit(); return; }
   const old = layer.crop;
   const kx = layer.w / old.w, ky = layer.h / old.h;
   // shift centre by the change of the crop centre, in layer space

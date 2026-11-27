@@ -6,7 +6,7 @@ An offline-first photo editor and graphic design studio that runs in the browser
 
 After the first visit the whole app (code, fonts, icons) is cached by a service worker, so it opens and works without internet. Install it from the browser menu ("Install app" / "Add to Home Screen").
 
-## What works now (Phase 1)
+## What works now (Phases 1 and 2)
 
 - **Home dashboard**: open photos (or camera on phones), blank designs in common sizes, custom size, recent projects with thumbnails, rename / duplicate / delete / export project file, import project or backup.
 - **Canvas engine**: layers (photo, text, shape), select, move, resize with corner and edge handles, rotate handle, snapping guides, pinch zoom, two-finger pan, two-finger rotate/scale of a layer, scroll-wheel zoom, space-drag pan, long-press and right-click menus.
@@ -21,7 +21,16 @@ After the first visit the whole app (code, fonts, icons) is cached by a service 
 - **Interface**: Arabic (RTL) and English (LTR), dark and light theme, phone / tablet / desktop layouts, keyboard shortcuts, help screen.
 - **Offline / PWA**: service worker with versioned cache, update notification, check for updates, clear cache, storage usage, full backup and restore.
 
-Planned for later phases (shown as "Not yet" in the app): effects library, stickers and frames, collage maker, drawing, selection and retouch tools, background eraser, print studio with PDF, templates.
+### Added in Phase 2
+- **Effects library** (non-destructive, stays editable): sketch, cartoon, oil paint, watercolour, pixelate, posterize, duotone, neon edges, glitch, halftone, emboss, colour splash, light leak, focus blur, invert. Each has an intensity slider and its own size / levels / colour controls.
+- **Advanced text**: curved and circular text (Arabic letters stay joined), 3D extrusion with depth, colour and angle, a second outline, and two new presets (Retro 3D, Double outline).
+- **Stickers**: 7 original vector sets (decor, badges, frames, arrows, bubbles, icons, occasions) recolourable with two colours, 48 emoji, recent stickers, and your own PNG / SVG / WebP stickers stored on the device.
+- **Background studio**: solid, linear or radial gradient (with presets), 6 patterns (dots, stripes, grid, checker, diagonal, waves) or transparent. Photos get rounded corners, a border, "Replace photo" and "Set as background".
+- **Eraser / restore**: paint over a photo to hide parts of it (for example its background) and bring them back; the original photo is never changed.
+- **Drawing studio**: pencil, brush, marker, airbrush, straight line and eraser on drawing layers, with size, opacity, hardness, colour, eyedropper and pen pressure.
+- **Collage maker**: 13 layouts for 2–9 photos plus a freestyle layout, 5 sizes, spacing, rounded corners and background colour. Each cell is a normal photo layer; cropping a cell keeps its frame.
+
+Planned for later phases (shown as "Not yet" in the app): selection and retouch tools, print studio with PDF, templates.
 
 ## Project structure
 
@@ -39,6 +48,10 @@ js/
   text-engine.js      text layout and rendering, presets
   shape-engine.js     vector shapes
   filter-engine.js    adjustment pipeline (pure, worker-safe), looks
+  effects-engine.js   artistic effects (pure, worker-safe)
+  drawing-engine.js   brushes, eraser / restore mask
+  stickers.js         sticker library and user stickers
+  collage-engine.js   collage layouts
   image-processor.js  worker scheduling and preview cache
   image-editor.js     crop, canvas size, resize, rotate/flip design
   export-engine.js    full-resolution render, encoding, DPI metadata, save/share
@@ -49,7 +62,7 @@ js/
   panels.js           property panels and layers list
   home.js             home dashboard
   ui-manager.js       modals, toasts, menus, bound controls
-  i18n.js, icons.js, state.js, history.js, utils.js
+  i18n.js, i18n-studio.js, icons.js, state.js, history.js, utils.js
 workers/image-worker.js
 assets/fonts, assets/icons
 tests/test-plan.md

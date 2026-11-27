@@ -2,7 +2,7 @@
 // interactive Stage (viewport, zoom/pan, selection overlay).
 import { deg2rad, clamp } from './utils.js';
 import { assets } from './asset-store.js';
-import { drawText, syncTextBox } from './text-engine.js';
+import { drawText, syncTextBox, roundRectPath, linearGradient } from './text-engine.js';
 import { drawShape } from './shape-engine.js';
 import { getPreview } from './image-processor.js';
 import { layerCorners, localToDoc } from './layer-manager.js';
@@ -12,11 +12,65 @@ import { layerCorners, localToDoc } from './layer-manager.js';
  * opts: { transparent, compare, displayScale, processed: Map<layerId, canvas> }
  */
 export function renderDoc(ctx, doc, opts = {}) {
-  if (!opts.transparent && doc.background.type === 'color') {
-    ctx.fillStyle = doc.background.color;
-    ctx.fillRect(0, 0, doc.width, doc.height);
-  }
+  if (!opts.transparent) paintBackground(ctx, doc);
   for (const l of doc.layers) drawLayer(ctx, l, opts);
+}
+
+/** Live raster edits (painting) shown before they are committed: layerId -> { base, stroke, strokeAlpha, mask } */
+export const rasterOverrides = new Map();
+
+export const PATTERNS = ['dots', 'stripes', 'grid', 'checker', 'diagonal', 'waves'];
+
+function patternTile(p, scale) {
+  const s = Math.max(4, p.size || 40);
+  const px = Math.max(4, Math.round(s * scale));
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const x = c.getContext('2d');
+  x.fillStyle = p.color2 || '#ffffff'; x.fillRect(0, 0, px, px);
+  x.fillStyle = p.color1 || '#000000'; x.strokeStyle = p.color1 || '#000000';
+  x.lineWidth = px * 0.12;
+  switch (p.kind) {
+    case 'dots': x.beginPath(); x.arc(px / 2, px / 2, px * 0.18, 0, Math.PI * 2); x.fill(); break;
+    case 'stripes': x.fillRect(0, 0, px / 2, px); break;
+    case 'grid': x.beginPath(); x.moveTo(0, 0.5); x.lineTo(px, 0.5); x.moveTo(0.5, 0); x.lineTo(0.5, px); x.lineWidth = Math.max(1, px * 0.05); x.stroke(); break;
+    case 'checker': x.fillRect(0, 0, px / 2, px / 2); x.fillRect(px / 2, px / 2, px / 2, px / 2); break;
+    case 'diagonal': x.beginPath(); x.moveTo(-px * 0.25, px * 0.25); x.lineTo(px * 0.25, -px * 0.25); x.moveTo(0, px); x.lineTo(px, 0); x.moveTo(px * 0.75, px * 1.25); x.lineTo(px * 1.25, px * 0.75); x.stroke(); break;
+    case 'waves': x.beginPath(); x.moveTo(0, px * 0.5); x.bezierCurveTo(px * 0.25, px * 0.2, px * 0.25, px * 0.2, px * 0.5, px * 0.5); x.bezierCurveTo(px * 0.75, px * 0.8, px * 0.75, px * 0.8, px, px * 0.5); x.stroke(); break;
+  }
+  return { c, px, s };
+}
+
+export function paintBackground(ctx, doc) {
+  const bg = doc.background, W = doc.width, H = doc.height;
+  if (bg.type === 'transparent') return;
+  if (bg.type === 'gradient' && bg.gradient) {
+    const g = bg.gradient;
+    let grad;
+    if (g.kind === 'radial') {
+      grad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.hypot(W, H) / 2);
+    } else {
+      ctx.save(); ctx.translate(W / 2, H / 2);
+      grad = linearGradient(ctx, W, H, g);
+      ctx.fillStyle = grad; grad.addColorStop(0, g.from); grad.addColorStop(1, g.to);
+      ctx.fillRect(-W / 2, -H / 2, W, H); ctx.restore();
+      return;
+    }
+    grad.addColorStop(0, g.from); grad.addColorStop(1, g.to);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    return;
+  }
+  if (bg.type === 'pattern' && bg.pattern) {
+    const m = ctx.getTransform();
+    const scale = Math.min(8, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1);
+    const { c, px, s } = patternTile(bg.pattern, scale);
+    const pat = ctx.createPattern(c, 'repeat');
+    pat.setTransform?.(new DOMMatrix().scale(s / px));
+    ctx.fillStyle = pat; ctx.fillRect(0, 0, W, H);
+    return;
+  }
+  ctx.fillStyle = bg.color || '#ffffff';
+  ctx.fillRect(0, 0, W, H);
 }
 
 export function drawLayer(ctx, l, opts = {}) {
@@ -36,21 +90,75 @@ export function drawLayer(ctx, l, opts = {}) {
 
 function drawImageLayer(ctx, l, opts) {
   const a = assets.get(l.assetId);
-  if (!a?.source) {
+  const ov = rasterOverrides.get(l.id);
+  if (!a?.source && !ov?.base) {
     ctx.fillStyle = 'rgba(128,128,128,.35)';
     ctx.fillRect(-l.w / 2, -l.h / 2, l.w, l.h);
     return;
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  let src = null;
-  if (opts.processed) src = opts.processed.get(l.id) || null;
-  else if (!opts.compare) src = getPreview(l, a, Math.max(l.w, l.h) * (opts.displayScale || 1));
-  if (src) ctx.drawImage(src, -l.w / 2, -l.h / 2, l.w, l.h);
+  const c = l.crop;
+  const drawSrc = (x) => {
+    if (ov?.base) {
+      x.drawImage(ov.base, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+      if (ov.stroke) {
+        x.save(); x.globalAlpha *= ov.strokeAlpha ?? 1;
+        x.drawImage(ov.stroke, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+        x.restore();
+      }
+      return;
+    }
+    let src = null;
+    if (opts.processed) src = opts.processed.get(l.id) || null;
+    else if (!opts.compare) src = getPreview(l, a, Math.max(l.w, l.h) * (opts.displayScale || 1));
+    if (src) x.drawImage(src, -l.w / 2, -l.h / 2, l.w, l.h);
+    else x.drawImage(a.source, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+  };
+  const mask = ov?.mask || (l.maskId && assets.get(l.maskId)?.source) || null;
+  const r = Math.min(l.radius || 0, l.w / 2, l.h / 2);
+  ctx.save();
+  if (r > 0) { roundRectPath(ctx, -l.w / 2, -l.h / 2, l.w, l.h, r); ctx.clip(); }
+  if (!mask) drawSrc(ctx);
   else {
-    const c = l.crop;
-    ctx.drawImage(a.source, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+    const m = ctx.getTransform();
+    const sc = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
+    const k = Math.min(sc, 4096 / l.w, 4096 / l.h);
+    const tw = Math.max(1, Math.ceil(l.w * k)), th = Math.max(1, Math.ceil(l.h * k));
+    const tmp = scratch(tw, th);
+    const t = tmp.getContext('2d');
+    t.setTransform(1, 0, 0, 1, 0, 0);
+    t.clearRect(0, 0, tw, th);
+    t.globalCompositeOperation = 'source-over';
+    t.setTransform(tw / l.w, 0, 0, th / l.h, tw / 2, th / 2);
+    t.imageSmoothingQuality = 'high';
+    drawSrc(t);
+    t.globalCompositeOperation = 'destination-in';
+    const aw = a?.width || ov?.base?.width || mask.width;
+    const mk = mask.width / aw;
+    t.drawImage(mask, c.x * mk, c.y * mk, c.w * mk, c.h * mk, -l.w / 2, -l.h / 2, l.w, l.h);
+    t.globalCompositeOperation = 'source-over';
+    ctx.drawImage(tmp, 0, 0, tw, th, -l.w / 2, -l.h / 2, l.w, l.h);
   }
+  ctx.restore();
+  const bw = l.border?.width || 0;
+  if (bw > 0) {
+    ctx.save();
+    ctx.lineWidth = bw;
+    ctx.strokeStyle = l.border.color || '#ffffff';
+    roundRectPath(ctx, -l.w / 2 + bw / 2, -l.h / 2 + bw / 2, l.w - bw, l.h - bw, Math.max(0, r - bw / 2));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+const scratchPool = [];
+function scratch(w, h) {
+  // A couple of reusable canvases so masked layers don't allocate every frame.
+  let c = scratchPool.find((x) => !x.busy && x.width >= w && x.height >= h);
+  if (!c) { c = document.createElement('canvas'); c.width = w; c.height = h; if (scratchPool.length < 4) scratchPool.push(c); }
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return c;
 }
 
 /** Renders a single layer into a small thumbnail canvas. */
@@ -199,7 +307,7 @@ export class Stage {
     ctx.fillStyle = doc.background.type === 'color' ? doc.background.color : '#ffffff';
     ctx.fillRect(sx, sy, sw, sh);
     ctx.restore();
-    if (doc.background.type !== 'color') {
+    if (doc.background.type === 'transparent') {
       ctx.fillStyle = this.checker();
       ctx.fillRect(sx, sy, sw, sh);
     }
@@ -207,7 +315,7 @@ export class Stage {
     ctx.save();
     ctx.beginPath(); ctx.rect(sx, sy, sw, sh); ctx.clip();
     ctx.setTransform(dpr * view.zoom, 0, 0, dpr * view.zoom, dpr * view.x, dpr * view.y);
-    renderDoc(ctx, doc, { transparent: true, compare: this.compare, displayScale: view.zoom * dpr });
+    renderDoc(ctx, doc, { transparent: doc.background.type === 'transparent', compare: this.compare, displayScale: view.zoom * dpr });
     ctx.restore();
 
     // Overlays in CSS pixel space
@@ -216,6 +324,16 @@ export class Stage {
     if (hover) this.outline(hover, 1, 0.6);
     const sel = this.selectedId ? doc.layers.find((l) => l.id === this.selectedId) : null;
     if (sel && sel.visible && !this.hideHandles) this.drawSelection(sel);
+    if (this.brushCursor) {
+      const b = this.brushCursor;
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2, b.r), 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2, b.r) + 1, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
     if (this.guides.length) {
       ctx.save();
       ctx.strokeStyle = this.colors.guide;

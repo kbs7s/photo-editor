@@ -39,7 +39,27 @@ export function createImageLayer(asset, doc, { fit = true } = {}) {
     x: doc.width / 2, y: doc.height / 2, w, h,
     crop: { x: 0, y: 0, w: asset.width, h: asset.height },
     adjustments: {},
+    radius: 0,
+    border: { width: 0, color: '#ffffff' },
+    maskId: null,
   });
+}
+
+/** Crop rectangle (in source pixels) that covers a box of aspect w/h, centred. */
+export function coverCrop(asset, w, h) {
+  const ar = w / h, iar = asset.width / asset.height;
+  if (iar > ar) { const cw = asset.height * ar; return { x: (asset.width - cw) / 2, y: 0, w: cw, h: asset.height }; }
+  const ch = asset.width / ar;
+  return { x: 0, y: (asset.height - ch) / 2, w: asset.width, h: ch };
+}
+
+/** A transparent raster layer covering the whole canvas, used for painting. */
+export function createDrawingLayer(asset, doc) {
+  const l = createImageLayer(asset, doc, { fit: false });
+  l.kind = 'drawing';
+  l.w = doc.width; l.h = doc.height;
+  l.x = doc.width / 2; l.y = doc.height / 2;
+  return l;
 }
 
 export function createTextLayer(doc, props = {}) {
@@ -56,6 +76,9 @@ export function createTextLayer(doc, props = {}) {
     letterSpacing: 0, lineHeight: 1.25,
     fillMode: 'solid', color, gradient: { from: '#ffd36b', to: '#ff6b4a', angle: 90 },
     stroke: { width: 0, color: '#000000' },
+    stroke2: { width: 0, color: '#000000' },
+    extrude: { depth: 0, color: '#333333', angle: 45 },
+    curve: 0,
     shadow: hasImage
       ? { enabled: true, color: '#000000', opacity: 0.45, blur: Math.round(fontSize * 0.15), x: 0, y: Math.round(fontSize * 0.05) }
       : { enabled: false, color: '#000000', opacity: 0.5, blur: 10, x: 0, y: 4 },
@@ -204,6 +227,8 @@ export function scaleTextProps(l, s) {
   l.fontSize = Math.max(1, l.fontSize * s);
   l.letterSpacing = (l.letterSpacing || 0) * s;
   if (l.stroke) l.stroke.width *= s;
+  if (l.stroke2) l.stroke2.width *= s;
+  if (l.extrude) l.extrude.depth *= s;
   if (l.shadow) { l.shadow.blur *= s; l.shadow.x *= s; l.shadow.y *= s; }
   if (l.bg) { l.bg.padding *= s; l.bg.radius *= s; }
 }
