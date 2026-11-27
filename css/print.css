@@ -1,0 +1,5 @@
+/* Print stylesheet. The full Print Studio arrives in a later phase; for now
+   printing the app hides the interface chrome instead of printing controls. */
+@page { margin: 10mm; }
+body { background: #fff !important; color: #000 !important; }
+.topbar, .rail, .side, .stage-hud, .toasts, #modals, .home-actions, .hero, .roadmap { display: none !important; }

@@ -1,0 +1,19 @@
+/* Desktop / large tablet layout (≥ 900px) */
+.editor {
+  grid-template-columns: 84px minmax(0, 1fr) 330px;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  grid-template-areas: "top top top" "rail stage side";
+}
+.rail { flex-direction: column; gap: 4px; padding: 10px 8px; border-inline-end: 1px solid var(--border); overflow-y: auto; }
+.rail-btn { width: 68px; min-height: 60px; padding: 6px 2px; }
+.mobile-only { display: none !important; }
+
+.side { border-inline-start: 1px solid var(--border); }
+.side-tabs { display: none; }
+.side-body { display: grid; grid-template-rows: minmax(0, 1fr) minmax(160px, 38%); }
+.props { min-height: 0; }
+.layers-panel { border-top: 1px solid var(--border); background: var(--surface); }
+
+@media (min-width: 1400px) {
+  .editor { grid-template-columns: 88px minmax(0, 1fr) 360px; }
+}

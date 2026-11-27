@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Photo Studio Pro</title>
+  <meta name="description" content="Offline photo editor and graphic design studio with Arabic text support.">
+  <meta name="theme-color" content="#121318">
+  <meta name="color-scheme" content="dark light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Photo Studio">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/canvas.css">
+  <link rel="stylesheet" href="css/desktop.css" media="(min-width: 900px)">
+  <link rel="stylesheet" href="css/mobile.css" media="(max-width: 899px)">
+  <link rel="stylesheet" href="css/print.css" media="print">
+  <script>
+    // Apply saved theme/language before first paint to avoid a flash.
+    try {
+      var s = JSON.parse(localStorage.getItem('psp.settings') || '{}');
+      var dark = s.theme === 'light' ? false : s.theme === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      var lang = s.lang || ((navigator.language || 'en').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en');
+      document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="splash" class="splash" aria-hidden="true"><img src="assets/icons/icon.svg" alt="" width="72" height="72"></div>
+
+  <section id="home" class="screen home" hidden></section>
+
+  <section id="editor" class="screen editor" hidden>
+    <header class="topbar">
+      <button id="btn-home" class="icon-btn" data-i18n-title="home"></button>
+      <button id="project-name" class="project-name" data-i18n-title="renameProject" dir="auto"></button>
+      <span id="save-state" class="save-state muted small" aria-live="polite"></span>
+      <span class="offline-dot" data-i18n-title="offlineMode"></span>
+      <div class="spacer"></div>
+      <button id="btn-undo" class="icon-btn" data-i18n-title="undo"></button>
+      <button id="btn-redo" class="icon-btn" data-i18n-title="redo"></button>
+      <button id="btn-save" class="icon-btn desktop-only" data-i18n-title="save"></button>
+      <button id="btn-more" class="icon-btn" data-i18n-title="more"></button>
+      <button id="btn-export" class="btn btn-primary export-btn"><span data-i18n="export">Export</span></button>
+    </header>
+
+    <nav id="rail" class="rail" aria-label="Tools"></nav>
+
+    <main id="stage-wrap" class="stage-wrap">
+      <canvas id="stage" class="stage" tabindex="0" aria-label="Canvas"></canvas>
+      <div class="stage-hud">
+        <span id="doc-size" class="hud-chip desktop-only"></span>
+        <div class="zoom-ctl">
+          <button id="zoom-out" class="icon-btn sm" data-i18n-title="zoomOut"></button>
+          <button id="zoom-pct" class="zoom-pct" title="100%">100%</button>
+          <button id="zoom-in" class="icon-btn sm" data-i18n-title="zoomIn"></button>
+          <button id="zoom-fit" class="icon-btn sm" data-i18n-title="fitView"></button>
+        </div>
+      </div>
+      <div class="drop-hint"><span data-i18n="dropImages">Drop images to add them</span></div>
+    </main>
+
+    <aside id="side" class="side" data-tab="props">
+      <div class="side-tabs" role="tablist">
+        <button class="side-tab active" data-tab="props" role="tab" data-i18n="properties">Properties</button>
+        <button class="side-tab" data-tab="layers" role="tab"><span data-i18n="layers">Layers</span> <span id="layer-count" class="count">0</span></button>
+        <button id="side-toggle" class="icon-btn sm side-toggle mobile-only" aria-label="Toggle panel"></button>
+      </div>
+      <div class="side-body">
+        <div id="props" class="props"></div>
+        <div id="layers-panel" class="layers-panel">
+          <div class="layers-head"><h3 class="panel-title" data-i18n="layers">Layers</h3></div>
+          <ul id="layer-list" class="layer-list" role="listbox"></ul>
+          <div id="layer-actions" class="layer-actions"></div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <input type="file" id="file-add" accept="image/*" multiple hidden>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modals"></div>
+
+  <noscript>Photo Studio Pro needs JavaScript to run.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
