@@ -8,7 +8,7 @@ import { syncTextBox } from './text-engine.js';
 import { rad2deg, deepClone } from './utils.js';
 import { beginStroke, moveStroke, endStroke, cancelStroke, pickColor, brush } from './drawing-engine.js';
 
-const PAINT_TOOLS = new Set(['draw', 'erase']);
+const PAINT_TOOLS = new Set(['draw', 'erase', 'retouch', 'marquee']);
 
 const SNAP_PX = 7;
 
@@ -59,8 +59,9 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap, onPicked
     if (PAINT_TOOLS.has(state.tool) && e.button === 0) {
       if (state.picking) { state.picking = false; pickColor(p); onPicked?.(); mode = null; return; }
       changed = false;
-      mode = beginStroke(d, e) ? 'paint' : null;
-      if (!mode) onPaintBlocked?.();
+      const r = beginStroke(d, e);
+      mode = r === true ? 'paint' : null;
+      if (!r || r === 'needs-source') onPaintBlocked?.(r);
       return;
     }
 
@@ -107,8 +108,8 @@ export function attachInteraction(canvas, { onContextMenu, onDoubleTap, onPicked
   canvas.addEventListener('pointermove', (e) => {
     if (!state.doc) return;
     const p = pos(e);
-    if (PAINT_TOOLS.has(state.tool) && e.pointerType !== 'touch') {
-      const size = state.tool === 'erase' ? brush.maskSize : brush.size;
+    if (PAINT_TOOLS.has(state.tool) && state.tool !== 'marquee' && e.pointerType !== 'touch') {
+      const size = state.tool === 'erase' ? brush.maskSize : state.tool === 'retouch' ? brush.retouchSize : brush.size;
       stage.brushCursor = { x: p.x, y: p.y, r: (size / 2) * stage.view.zoom };
       canvas.style.cursor = state.picking ? 'copy' : 'crosshair';
       stage.requestRender();

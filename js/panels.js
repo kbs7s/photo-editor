@@ -25,7 +25,8 @@ import { addAssetFromBlob } from './asset-store.js';
 import {
   STICKER_SETS, EMOJI, stickerSvg, svgBlob, listUserStickers, addUserStickers, deleteUserSticker, recentStickers, pushRecentSticker,
 } from './stickers.js';
-import { brush, saveBrush, BRUSH_TYPES, clearMask, newDrawingLayer } from './drawing-engine.js';
+import { brush, saveBrush, BRUSH_TYPES, clearMask, newDrawingLayer, RETOUCH_MODES } from './drawing-engine.js';
+import { selection, saveSelectionPrefs, hasSelection, clearSelection, maskSelection, selectionToLayer, invertSelection, selectAll } from './selection-engine.js';
 import { confirmDialog } from './ui-manager.js';
 
 const L = () => selectedLayer();
@@ -45,6 +46,8 @@ export function initPanels() {
   bus.on('lang', () => { panelKey = ''; renderPanel(); renderLayers(); });
   initLayerActions();
   bus.on('lang', initLayerActions);
+  bus.on('selection', () => { if (state.tool === 'marquee') renderPanel(); });
+  bus.on('brush', () => { if (state.tool === 'retouch') renderPanel(); });
 }
 
 function currentKey() {
@@ -82,6 +85,8 @@ export function renderPanel() {
     case 'stickers': content = stickersPanel(); break;
     case 'draw': content = drawPanel(); break;
     case 'erase': content = l?.type === 'image' ? erasePanel() : emptyPanel('image'); break;
+    case 'marquee': content = l?.type === 'image' ? marqueePanel() : emptyPanel('image'); break;
+    case 'retouch': content = l?.type === 'image' && l.kind !== 'drawing' ? retouchPanel() : emptyPanel('image'); break;
     default: content = l ? layerPanel() : designPanel(false);
   }
   const scrollTop = propsEl.scrollTop;
@@ -149,6 +154,8 @@ function layerPanel() {
       button(t('tool_effects'), () => E.setTool('effects'), { iconName: 'effects' }),
       button(t('crop'), () => openCropDialog(), { iconName: 'crop' }),
       button(t('tool_erase'), () => E.setTool('erase'), { iconName: 'eraser' }),
+      button(t('tool_marquee'), () => E.setTool('marquee'), { iconName: 'select2' }),
+      button(t('tool_retouch'), () => E.setTool('retouch'), { iconName: 'heal' }),
     ],
     text: [button(t('editText'), () => E.setTool('text'), { iconName: 'text', cls: 'btn-primary' })],
     shape: [button(t('shapeStyle'), () => E.setTool('shapes'), { iconName: 'shapes', cls: 'btn-primary' })],
@@ -157,6 +164,7 @@ function layerPanel() {
   return h('div', null,
     section(null,
       h('div', { class: 'layer-head' }, h('span', { class: 'badge' }, t('type_' + l.type)), h('strong', { class: 'ellipsis' }, layerName(l))),
+      l.placeholder ? h('div', { class: 'placeholder-cta' }, h('p', { class: 'muted small' }, t('placeholderHint')), button(t('replacePhoto'), replacePhoto, { iconName: 'image', cls: 'btn-primary btn-block' })) : null,
       h('div', { class: 'btn-grid' }, l.kind === 'drawing' ? [button(t('tool_draw'), () => E.setTool('draw'), { iconName: 'brush', cls: 'btn-primary' })] : typeActions)),
     l.locked ? section(null, h('p', { class: 'muted' }, t('layerLocked')), button(t('unlock'), () => E.toggleLock(), { iconName: 'unlock' })) : null,
     transformSection(l),
@@ -734,7 +742,7 @@ function photoStyleSection() {
       button(t('setAsBackground'), setAsBackground, { iconName: 'canvas' })));
 }
 
-function replacePhoto() {
+export function replacePhoto() {
   const input = h('input', { type: 'file', accept: 'image/*' });
   input.onchange = async () => {
     const f = input.files[0];
@@ -746,6 +754,7 @@ function replacePhoto() {
       l.crop = coverCrop(a, l.w, l.h);
       l.maskId = null;
       l.name = a.name;
+      delete l.placeholder;
       E.commit(); renderPanel();
     } catch (e) {
       console.error(e);
@@ -994,5 +1003,47 @@ function erasePanel() {
       h('p', { class: 'muted small' }, t('eraseHint'))),
     section(null, h('div', { class: 'btn-grid' },
       l.maskId ? button(t('resetMask'), () => clearMask(), { iconName: 'reset' }) : null,
+      button(t('done'), () => E.setTool('select'), { iconName: 'check', cls: 'btn-primary' }))));
+}
+
+// ---------------- Area selection ----------------
+function marqueePanel() {
+  const has = hasSelection();
+  return h('div', null,
+    section(t('tool_marquee'),
+      segmented(binder, { options: [
+        { value: 'rect', label: t('sel_rect') }, { value: 'ellipse', label: t('sel_ellipse') }, { value: 'lasso', label: t('sel_lasso') }],
+      get: () => selection.mode, set: (v) => { selection.mode = v; saveSelectionPrefs(); } }),
+      slider(binder, { label: t('feather'), min: 0, max: 100, def: 0, get: () => selection.feather, set: (v, final) => { selection.feather = v; if (final) saveSelectionPrefs(); } }),
+      h('p', { class: 'muted small' }, has ? (selection.inverted ? t('selInvertedHint') : t('selReadyHint')) : t('selHint')),
+      h('div', { class: 'btn-grid' },
+        button(t('selectAll'), () => selectAll(), { iconName: 'canvas' }),
+        has ? button(t('invertSelection'), () => invertSelection(), { iconName: 'compare' }) : null,
+        has ? button(t('clearSelection'), () => clearSelection(), { iconName: 'close' }) : null)),
+    has ? section(t('selectionActions'), h('div', { class: 'btn-grid' },
+      button(t('copyToLayer'), () => { selectionToLayer(false); toast(t('copiedToLayer'), { type: 'success' }); }, { iconName: 'copy' }),
+      button(t('cutToLayer'), () => { selectionToLayer(true); toast(t('cutToLayerDone'), { type: 'success' }); }, { iconName: 'layers' }),
+      button(t('deleteArea'), () => { maskSelection(false); }, { iconName: 'eraser' }),
+      button(t('keepOnlyArea'), () => { maskSelection(true); }, { iconName: 'crop' })),
+    h('p', { class: 'muted small' }, t('selActionsHint'))) : null);
+}
+
+// ---------------- Retouch ----------------
+const RETOUCH_ICONS = { heal: 'heal', clone: 'copy', blur: 'looks', sharpen: 'sparkle', lighten: 'sun', darken: 'moon' };
+function retouchPanel() {
+  const mode = brush.retouchMode;
+  const l = L();
+  return h('div', null,
+    section(t('tool_retouch'),
+      h('div', { class: 'brush-grid' }, RETOUCH_MODES.map((id) => h('button', {
+        class: `brush-item ${mode === id ? 'active' : ''}`, 'aria-pressed': mode === id,
+        onclick: () => { brush.retouchMode = id; state.cloneSetting = false; saveBrush(); },
+      }, icon(RETOUCH_ICONS[id], 22), h('small', null, t('rt_' + id))))),
+      slider(binder, { label: t('brushSize'), min: 4, max: 400, def: 40, get: () => brush.retouchSize, set: brushSet('retouchSize') }),
+      mode !== 'heal' ? slider(binder, { label: t('strength'), min: 5, max: 100, def: 60, unit: '%', get: () => brush.retouchStrength, set: brushSet('retouchStrength') }) : null,
+      mode === 'clone' ? h('div', null,
+        button(state.cloneSetting ? t('cloneTapSource') : brush.cloneSrc?.layerId === l?.id ? t('cloneChangeSource') : t('cloneSetSource'), () => { state.cloneSetting = !state.cloneSetting; renderPanel(); }, { iconName: 'center', cls: state.cloneSetting ? 'btn-primary btn-block' : 'btn-block' })) : null,
+      h('p', { class: 'muted small' }, t('rthint_' + mode))),
+    section(null, h('div', { class: 'btn-grid' },
       button(t('done'), () => E.setTool('select'), { iconName: 'check', cls: 'btn-primary' }))));
 }

@@ -6,7 +6,7 @@ An offline-first photo editor and graphic design studio that runs in the browser
 
 After the first visit the whole app (code, fonts, icons) is cached by a service worker, so it opens and works without internet. Install it from the browser menu ("Install app" / "Add to Home Screen").
 
-## What works now (Phases 1 and 2)
+## What works now (Phases 1–3)
 
 - **Home dashboard**: open photos (or camera on phones), blank designs in common sizes, custom size, recent projects with thumbnails, rename / duplicate / delete / export project file, import project or backup.
 - **Canvas engine**: layers (photo, text, shape), select, move, resize with corner and edge handles, rotate handle, snapping guides, pinch zoom, two-finger pan, two-finger rotate/scale of a layer, scroll-wheel zoom, space-drag pan, long-press and right-click menus.
@@ -30,7 +30,11 @@ After the first visit the whole app (code, fonts, icons) is cached by a service 
 - **Drawing studio**: pencil, brush, marker, airbrush, straight line and eraser on drawing layers, with size, opacity, hardness, colour, eyedropper and pen pressure.
 - **Collage maker**: 13 layouts for 2–9 photos plus a freestyle layout, 5 sizes, spacing, rounded corners and background colour. Each cell is a normal photo layer; cropping a cell keeps its frame.
 
-Planned for later phases (shown as "Not yet" in the app): selection and retouch tools, print studio with PDF, templates.
+### Added in Phase 3
+- **Print studio**: passport, ID, visa, wallet and photo sizes laid out on A4, Letter, A5, A3 or photo paper, fit-to-page and photo grids, margins, gaps, cut lines, 150–600 DPI. Download a PDF (built in the browser, no libraries), print directly, or save the sheets as JPEG. Open it from the home screen with photos, or with Ctrl+P / "Print / PDF…" for the current design.
+- **Templates**: 14 original templates (sale, quote, new product, Eid, Ramadan, birthday, wedding invitation, video thumbnail, grand opening, hiring, business card, A4 flyer, certificate, thank you) with Arabic or English text matching the interface language. Grey photo boxes are replaced with one tap.
+- **Select area**: rectangle, ellipse and freehand lasso with soft edges, invert and select all; copy or cut to a new layer, delete the area, or keep only the area (through the photo's mask, so it stays reversible).
+- **Retouch**: spot heal (fills from the surroundings), clone with a source point, and blur, sharpen, lighten and darken brushes. Each stroke can be undone.
 
 ## Project structure
 
@@ -52,6 +56,11 @@ js/
   drawing-engine.js   brushes, eraser / restore mask
   stickers.js         sticker library and user stickers
   collage-engine.js   collage layouts
+  selection-engine.js area selection and selection actions
+  retouch.js          inpainting for spot heal
+  print-studio.js     paper layouts, printing, sheets
+  pdf-engine.js       minimal PDF writer
+  templates.js        template recipes
   image-processor.js  worker scheduling and preview cache
   image-editor.js     crop, canvas size, resize, rotate/flip design
   export-engine.js    full-resolution render, encoding, DPI metadata, save/share
@@ -62,7 +71,7 @@ js/
   panels.js           property panels and layers list
   home.js             home dashboard
   ui-manager.js       modals, toasts, menus, bound controls
-  i18n.js, i18n-studio.js, icons.js, state.js, history.js, utils.js
+  i18n.js, i18n-studio.js, i18n-phase3.js, icons.js, state.js, history.js, utils.js
 workers/image-worker.js
 assets/fonts, assets/icons
 tests/test-plan.md

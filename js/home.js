@@ -11,6 +11,9 @@ import { addAssetFromBlob } from './asset-store.js';
 import { createImageLayer, addLayer } from './layer-manager.js';
 import { modal, confirmDialog, promptDialog, contextMenu, toast, Binder, slider, colorPicker } from './ui-manager.js';
 import { LAYOUTS, COLLAGE_SIZES, createCollage } from './collage-engine.js';
+import { openPrintStudio, sourcesFromFiles } from './print-studio.js';
+import { TEMPLATES, TEMPLATE_CATS, buildTemplateDoc, templateFonts } from './templates.js';
+import { renderDoc } from './canvas-engine.js';
 import { storageEstimate } from './storage-manager.js';
 import { saveBlob } from './export-engine.js';
 
@@ -188,10 +191,14 @@ export async function renderHome() {
         icon('camera', 28), h('strong', null, t('takePhoto')), h('small', null, t('takePhotoHint'))) : null,
       h('button', { class: 'hero-card', onclick: () => collageDialog() },
         icon('collage', 28), h('strong', null, t('collage')), h('small', null, t('collageHint'))),
+      h('button', { class: 'hero-card', onclick: printStudioFlow },
+        icon('print', 28), h('strong', null, t('printStudio')), h('small', null, t('printStudioHint'))),
       h('button', { class: 'hero-card', onclick: customSizeDialog },
         icon('plus', 28), h('strong', null, t('blankDesign')), h('small', null, t('blankDesignHint'))),
       h('button', { class: 'hero-card', onclick: importProjectFlow },
         icon('upload', 28), h('strong', null, t('importProject')), h('small', null, t('importProjectHint')))),
+
+    templatesSection(),
 
     h('section', { class: 'home-section' },
       h('h2', null, t('startWithSize')),
@@ -201,11 +208,6 @@ export async function renderHome() {
       h('h2', null, t('yourProjects'), projects.length ? h('span', { class: 'count' }, projects.length) : null),
       recent),
 
-    h('section', { class: 'home-section roadmap' },
-      h('h2', null, t('comingNext')),
-      h('p', { class: 'muted' }, t('comingNextHint')),
-      h('ul', { class: 'roadmap-list' }, ['rm_select', 'rm_print', 'rm_templates'].map((k) =>
-        h('li', null, h('span', { class: 'soon-badge' }, t('notYet')), t(k))))),
 
     h('footer', { class: 'home-footer muted small' },
       h('span', null, storageLine),
@@ -275,4 +277,75 @@ export async function collageDialog(initialFiles = []) {
     console.error(e);
     toast(t('imageLoadFailed', { name: '' }), { type: 'error' });
   } finally { busy.remove(); }
+}
+
+async function printStudioFlow() {
+  const files = (await pickFiles()).filter(isImageFile);
+  if (!files.length) return;
+  const sources = await sourcesFromFiles(files);
+  if (!sources.length) { toast(t('noImagesFound'), { type: 'error' }); return; }
+  await openPrintStudio({
+    sources, name: files[0].name.replace(/\.[^.]+$/, ''),
+    getMore: async () => sourcesFromFiles((await pickFiles()).filter(isImageFile)),
+  });
+}
+
+// ---------------- Templates ----------------
+let templateCat = 'all';
+const thumbCache = new Map(); // `${lang}|${id}` -> canvas
+
+async function templateThumb(tp, holder) {
+  const lang = state.settings.lang;
+  const key = `${lang}|${tp.id}`;
+  let c = thumbCache.get(key);
+  if (!c) {
+    try { await Promise.all(templateFonts(lang).map((f) => document.fonts.load(`700 40px "${f}"`))); } catch { /* ignore */ }
+    const doc = await buildTemplateDoc(tp, lang, { preview: true });
+    const k = 260 / Math.max(doc.width, doc.height);
+    c = document.createElement('canvas');
+    c.width = Math.round(doc.width * k * 2); c.height = Math.round(doc.height * k * 2);
+    const ctx = c.getContext('2d');
+    ctx.scale((c.width / doc.width), (c.height / doc.height));
+    renderDoc(ctx, doc, {});
+    thumbCache.set(key, c);
+  }
+  const out = h('canvas', { width: c.width, height: c.height, class: 'template-canvas' });
+  out.getContext('2d').drawImage(c, 0, 0);
+  holder.replaceChildren(out);
+}
+
+async function useTemplate(tp) {
+  const busy = toast(t('opening'), { timeout: 0 });
+  try {
+    const lang = state.settings.lang;
+    try { await Promise.all(templateFonts(lang).map((f) => document.fonts.load(`700 40px "${f}"`))); } catch { /* ignore */ }
+    const p = newProject(t('tpl_' + tp.id), tp.w, tp.h, '#ffffff');
+    p.doc = await buildTemplateDoc(tp, lang);
+    await saveProject(p);
+    await openEditor(p);
+    if (tp.items.some((i) => i.t === 'photo')) toast(t('templatePhotoHint'), { timeout: 6000 });
+  } catch (e) {
+    console.error(e);
+    toast(t('templateFailed'), { type: 'error' });
+  } finally { busy.remove(); }
+}
+
+function templatesSection() {
+  const grid = h('div', { class: 'template-grid' });
+  const fill = () => {
+    grid.replaceChildren(...TEMPLATES.filter((tp) => templateCat === 'all' || tp.cat === templateCat).map((tp) => {
+      const holder = h('span', { class: 'template-thumb', style: { aspectRatio: `${tp.w} / ${tp.h}` } });
+      templateThumb(tp, holder).catch((e) => console.warn(e));
+      return h('button', { class: 'template-card', onclick: () => useTemplate(tp), title: t('tpl_' + tp.id) },
+        h('span', { class: 'template-thumb-wrap' }, holder),
+        h('span', { class: 'size-name' }, t('tpl_' + tp.id)),
+        h('small', { class: 'muted' }, `${tp.w} × ${tp.h}`));
+    }));
+  };
+  const chips = h('div', { class: 'chips chip-row' }, TEMPLATE_CATS.map((c) => h('button', {
+    class: `chip ${c === templateCat ? 'active' : ''}`,
+    onclick: (e) => { templateCat = c; chips.querySelectorAll('.chip').forEach((b) => b.classList.toggle('active', b === e.currentTarget)); fill(); },
+  }, t('tcat_' + c))));
+  fill();
+  return h('section', { class: 'home-section' }, h('h2', null, t('templates')), chips, grid);
 }

@@ -1,5 +1,8 @@
-/* Print stylesheet. The full Print Studio arrives in a later phase; for now
-   printing the app hides the interface chrome instead of printing controls. */
-@page { margin: 10mm; }
+/* Print stylesheet. The Print Studio puts rendered pages in #print-root and
+   sets the paper size with a dynamic @page rule; everything else is hidden. */
 body { background: #fff !important; color: #000 !important; }
 .topbar, .rail, .side, .stage-hud, .toasts, #modals, .home-actions, .hero, .roadmap { display: none !important; }
+body.printing > *:not(#print-root) { display: none !important; }
+body.printing #print-root { display: block !important; }
+#print-root img { display: block; break-after: page; page-break-after: always; }
+#print-root img:last-child { break-after: auto; page-break-after: auto; }

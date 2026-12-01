@@ -75,15 +75,15 @@ export function releaseUnused(keepIds) {
 }
 
 /** Register a canvas as a new asset right away; its PNG blob is stored in the background. */
-export function addAssetFromCanvas(canvas, name = '') {
+export function addAssetFromCanvas(canvas, name = '', type = 'image/png', quality) {
   const id = uid();
-  const rec = { id, blob: null, type: 'image/png', name, width: canvas.width, height: canvas.height, created: Date.now() };
+  const rec = { id, blob: null, type, name, width: canvas.width, height: canvas.height, created: Date.now() };
   const entry = { ...rec, source: canvas };
   entry.ready = new Promise((resolve) => {
     canvas.toBlob(async (blob) => {
-      try { rec.blob = blob; entry.blob = blob; await db.put('assets', rec); } catch (e) { console.error(e); }
+      try { rec.blob = blob; rec.type = blob.type; entry.blob = blob; await db.put('assets', rec); } catch (e) { console.error(e); }
       resolve();
-    }, 'image/png');
+    }, type, quality);
   });
   assets.set(id, entry);
   return entry;

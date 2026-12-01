@@ -1,13 +1,16 @@
 // Application bootstrap: screens, toolbar, export, settings, shortcuts, PWA.
 import { state, bus, saveSettings, selectedLayer } from './state.js';
 import * as E from './editor.js';
-import { initPanels, renderPanel, renderLayers } from './panels.js';
+import { initPanels, renderPanel, renderLayers, replacePhoto } from './panels.js';
+import { clearSelection } from './selection-engine.js';
 import { attachInteraction } from './touch-manager.js';
 import { initHome, renderHome, openPhotosAsProject } from './home.js';
 import { t, setLang, applyStaticTranslations } from './i18n.js';
 import { h, formatBytes, isTouchDevice } from './utils.js';
 import { icon } from './icons.js';
 import { modal, toast, contextMenu, confirmDialog, promptDialog, Binder, segmented, slider, toggle, selectBox } from './ui-manager.js';
+import { renderForExport } from './export-engine.js';
+import { openPrintStudio } from './print-studio.js';
 import { exportImage, saveBlob, shareBlob, canShareFiles, fileNameFor, FORMATS, ExportTooLargeError } from './export-engine.js';
 import { exportProjectFile, exportAllProjects, importBackup, collectGarbage, FILE_EXT } from './project-manager.js';
 import { openCropDialog } from './image-editor.js';
@@ -57,6 +60,7 @@ async function showScreen(name) {
 }
 
 async function openEditor(project) {
+  clearSelection();
   await showScreen('editor');
   await E.openProject(project);
   try { localStorage.setItem('psp.lastProject', project.id); } catch { /* ignore */ }
@@ -87,6 +91,8 @@ const TOOLS = [
   { id: 'stickers', icon: 'sticker', key: 'S' },
   { id: 'draw', icon: 'brush', key: 'B' },
   { id: 'erase', icon: 'eraser', key: 'E' },
+  { id: 'marquee', icon: 'select2', key: 'M' },
+  { id: 'retouch', icon: 'heal', key: 'J' },
   { id: 'crop', icon: 'crop', key: 'C' },
   { id: 'canvas', icon: 'canvas' },
   { id: 'layers', icon: 'layers', mobileOnly: true },
@@ -98,7 +104,7 @@ function chooseTool(id) {
   if (id === 'layers') { setSideTab('layers'); expandSide(true); return; }
   const l = selectedLayer();
   // Auto-select a suitable layer so the tool is immediately useful.
-  if (['adjust', 'looks', 'crop', 'effects', 'erase'].includes(id) && (l?.type !== 'image' || (id === 'effects' && l.kind === 'drawing'))) {
+  if (['adjust', 'looks', 'crop', 'effects', 'erase', 'marquee', 'retouch'].includes(id) && (l?.type !== 'image' || (id === 'effects' && l.kind === 'drawing'))) {
     const img = [...state.doc.layers].reverse().find((x) => x.type === 'image' && !x.locked && x.kind !== 'drawing');
     if (img) E.select(img.id);
   }
@@ -204,10 +210,29 @@ function moreMenu(x, y) {
     { label: t('saveAs'), icon: 'copy', hint: 'Ctrl+Shift+S', onClick: saveAsFlow },
     { label: t('renameProject'), icon: 'text', onClick: renameCurrent },
     { label: t('exportProjectFile'), icon: 'download', onClick: exportProjectFlow },
+    { label: t('printPdf'), icon: 'print', hint: 'Ctrl+P', onClick: openPrintFromEditor },
     '-',
     { label: t('settings'), icon: 'settings', onClick: openSettings },
     { label: t('help'), icon: 'help', onClick: openHelp },
   ]);
+}
+
+async function openPrintFromEditor() {
+  const d = state.doc;
+  const busy = toast(t('rendering'), { timeout: 0 });
+  let canvas;
+  try {
+    // Enough pixels for an A4 page at 300 DPI, never fewer than the design itself.
+    const scale = Math.min(4, Math.max(1, 3508 / Math.max(d.width, d.height)));
+    canvas = await renderForExport(d, { scale, flatten: '#ffffff' });
+  } catch (e) {
+    console.error(e);
+    toast(t('exportFailed') + ' ' + (e.message || ''), { type: 'error' });
+    return;
+  } finally { busy.remove(); }
+  const square = Math.abs(d.width / d.height - 1) < 0.02;
+  const portraitSmall = d.width < d.height && d.width / d.height > 0.7 && d.width / d.height < 0.85;
+  await openPrintStudio({ sources: [canvas], name: state.project.name, defaultMode: square || portraitSmall ? undefined : 'fit' });
 }
 
 async function saveAsFlow() {
@@ -298,6 +323,7 @@ async function openExport() {
 
   const actions = [
     { label: t('cancel'), value: false },
+    { label: t('printPdf'), onClick: () => { setTimeout(openPrintFromEditor, 250); return true; } },
     { label: t('download'), primary: true, onClick: async () => {
       const blob = await render();
       if (!blob) return false;
@@ -382,7 +408,7 @@ function openHelp() {
     ['Ctrl+E', t('exportImage')], ['Ctrl+O', t('addPhoto')], ['Ctrl+D', t('duplicate')], ['Delete', t('delete')],
     ['← ↑ → ↓', t('nudge')], ['Shift + ←↑→↓', t('nudge10')], ['[ / ]', t('sendBackward') + ' / ' + t('bringForward')],
     ['Ctrl+0', t('fitView')], ['Ctrl+1', '100%'], ['Ctrl + / −', t('zoom')], [t('spaceDrag'), t('pan')],
-    ['V T U A L F S B E C', t('toolKeys')], ['Esc', t('deselect')], ['Shift', t('shiftHint')], ['Alt', t('altHint')],
+    ['V T U A L F S B E M J C', t('toolKeys')], ['Esc', t('deselect')], ['Shift', t('shiftHint')], ['Alt', t('altHint')],
   ];
   const body = h('div', { class: 'help' },
     h('h3', { class: 'panel-title' }, t('gettingStarted')),
@@ -411,6 +437,7 @@ function onKey(e) {
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? E.redo() : E.undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); E.redo(); return; }
   if (mod && k === 'e') { e.preventDefault(); openExport(); return; }
+  if (mod && k === 'p') { e.preventDefault(); openPrintFromEditor(); return; }
   if (mod && k === 'o') { e.preventDefault(); $('file-add').click(); return; }
   if (mod && k === 'd') { e.preventDefault(); E.duplicate(); return; }
   if (mod && (k === '0')) { e.preventDefault(); E.stage.fit(); return; }
@@ -542,16 +569,20 @@ async function boot() {
     onContextMenu: (x, y, l) => layerMenu(x, y, l),
     onDoubleTap: (l) => {
       if (l.type === 'text') { state.focusText = true; E.setTool('text'); setSideTab('props'); expandSide(true); }
+      else if (l.type === 'image' && l.placeholder) replacePhoto();
       else if (l.type === 'image') openCropDialog(l);
       else if (l.type === 'shape') { E.setTool('shapes'); expandSide(true); }
     },
     onPicked: () => { renderPanel(); toast(t('colorPicked'), { timeout: 1500 }); },
-    onPaintBlocked: () => toast(state.tool === 'erase' ? t('eraseNeedsImage') : t('layerLocked')),
+    onPaintBlocked: (r) => toast(r === 'needs-source' ? t('cloneNeedsSource') : ['erase', 'retouch', 'marquee'].includes(state.tool) ? t('eraseNeedsImage') : t('layerLocked')),
   });
   bus.on('tool', () => {
-    const painting = state.tool === 'draw' || state.tool === 'erase';
+    const painting = ['draw', 'erase', 'retouch', 'marquee'].includes(state.tool);
     E.stage.hideHandles = painting;
+    if (state.tool !== 'marquee') clearSelection();
+    if (state.tool !== 'retouch') state.cloneSetting = false;
     if (!painting) { state.picking = false; E.stage.brushCursor = null; $('stage').style.cursor = ''; }
+    else if (state.tool === 'marquee') $('stage').style.cursor = 'crosshair';
     E.stage.requestRender();
     updateRail();
   });

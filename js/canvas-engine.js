@@ -101,10 +101,11 @@ function drawImageLayer(ctx, l, opts) {
   const c = l.crop;
   const drawSrc = (x) => {
     if (ov?.base) {
-      x.drawImage(ov.base, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+      const bk = a?.width ? ov.base.width / a.width : 1; // retouch bases may be scaled down
+      x.drawImage(ov.base, c.x * bk, c.y * bk, c.w * bk, c.h * bk, -l.w / 2, -l.h / 2, l.w, l.h);
       if (ov.stroke) {
         x.save(); x.globalAlpha *= ov.strokeAlpha ?? 1;
-        x.drawImage(ov.stroke, c.x, c.y, c.w, c.h, -l.w / 2, -l.h / 2, l.w, l.h);
+        x.drawImage(ov.stroke, c.x * bk, c.y * bk, c.w * bk, c.h * bk, -l.w / 2, -l.h / 2, l.w, l.h);
         x.restore();
       }
       return;
@@ -324,6 +325,7 @@ export class Stage {
     if (hover) this.outline(hover, 1, 0.6);
     const sel = this.selectedId ? doc.layers.find((l) => l.id === this.selectedId) : null;
     if (sel && sel.visible && !this.hideHandles) this.drawSelection(sel);
+    if (this.marquee?.pts?.length) this.drawMarquee(this.marquee);
     if (this.brushCursor) {
       const b = this.brushCursor;
       ctx.save();
@@ -361,6 +363,28 @@ export class Stage {
     ctx.closePath();
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** Marching-ants outline of an area selection (points in document space). */
+  drawMarquee(m) {
+    const { ctx } = this;
+    const pts = m.pts.map((p) => this.toScreen(p));
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    if (m.closed) ctx.closePath();
+    ctx.fillStyle = 'rgba(74,168,255,.12)';
+    if (m.closed) ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#000';
+    ctx.lineDashOffset = -(performance.now() / 60) % 10;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineDashOffset = 5 - (performance.now() / 60) % 10;
+    ctx.stroke();
+    ctx.restore();
+    if (m.closed && !this._antsTimer) this._antsTimer = setTimeout(() => { this._antsTimer = 0; if (this.marquee) this.requestRender(); }, 120);
   }
 
   drawSelection(l) {

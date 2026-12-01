@@ -22,6 +22,13 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - [x] Cancel closes dialogs (fixed a Phase 1 bug where Cancel did nothing).
 - [x] No console errors.
 
+## Automated smoke test, Phase 3 (headless Chromium desktop + Pixel 7 Arabic)
+- [x] All 14 template thumbnails render; opening a template creates an editable project.
+- [x] Print studio: passport size on A4 gives 30 per page; generated PDF is valid (header, 1 page, %%EOF).
+- [x] Rectangle selection → Cut to new layer → move the piece.
+- [x] Spot heal stroke and clone stroke with a source point; undo.
+- [x] Arabic phone layout for print studio and templates; no console errors.
+
 ## Manual checks per release
 - Offline startup after install (airplane mode).
 - Large photo (≥ 24 MP) import, adjust, export at 1× without resolution loss.
@@ -34,4 +41,7 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - Drawing with finger and with a stylus (pressure) on a tablet; two fingers cancel the stroke and zoom.
 - Eraser on a 24 MP photo stays responsive; Restore brings parts back; undo after each stroke.
 - Sticker recolour; user sticker import of SVG with transparency.
+- Print a passport sheet at 100% scale and measure one photo (35×45 mm); open the PDF in Acrobat, Chrome and iOS Files.
+- Print dialog on Android and iPhone (paper size follows the studio's choice).
+- Heal a blemish on a real portrait at 24 MP; clone across a rotated, flipped photo layer.
 - Gradient and pattern backgrounds export as opaque PNG/JPEG; transparent background exports with alpha.
