@@ -68,7 +68,7 @@ function ensureDrawingLayer() {
 }
 
 export function beginStroke(d, e) {
-  if (state.tool === 'marquee') { if (!beginSelect(d)) return false; session = { kind: 'select' }; return true; }
+  if (state.tool === 'marquee') { const r = beginSelect(d, e); if (r !== true) return r; session = { kind: 'select' }; return true; }
   if (state.tool === 'retouch') return beginRetouch(d, e);
   if (state.tool === 'erase') {
     const l = selectedLayer();

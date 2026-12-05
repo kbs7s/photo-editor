@@ -467,3 +467,13 @@ select.input { appearance: auto; }
 .placeholder-cta { display: grid; gap: 6px; margin-block: 8px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .placeholder-cta p { margin: 0; }
 .btn-block { width: 100%; justify-content: center; }
+
+/* Background removal */
+.modal-bg { max-width: 980px; }
+.bg-dialog { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
+.bg-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; border-radius: 14px;
+  background: repeating-conic-gradient(#d9dce3 0 25%, #ffffff 0 50%) 0 0 / 20px 20px; }
+.bg-preview { max-width: 100%; max-height: 60vh; height: auto; }
+.checker-chip { background: repeating-conic-gradient(#d9dce3 0 25%, #ffffff 0 50%) 0 0 / 10px 10px; }
+.bg-controls { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 760px) { .bg-dialog { grid-template-columns: 1fr; } }

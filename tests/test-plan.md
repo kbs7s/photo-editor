@@ -29,6 +29,13 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - [x] Spot heal stroke and clone stroke with a source point; undo.
 - [x] Arabic phone layout for print studio and templates; no console errors.
 
+## Automated smoke test, Phase 4 (headless Chromium desktop + Pixel 7 Arabic)
+- [x] Magic wand selects the sky; Shift-tap adds the ground; Delete area; undo.
+- [x] Select subject (model loads in the worker, about 2.4 s first run) makes a raster selection with an outline.
+- [x] Remove background from the layer actions and from the home card sets a mask; the home card makes a transparent project.
+- [x] After one online use the model is cached; offline reload still removes the background.
+- [x] Phase 2 and 3 smoke tests still pass; no console errors.
+
 ## Manual checks per release
 - Offline startup after install (airplane mode).
 - Large photo (≥ 24 MP) import, adjust, export at 1× without resolution loss.
@@ -45,3 +52,6 @@ Run on Android Chrome, iPhone Safari, Windows Chrome, Windows Edge and desktop F
 - Print dialog on Android and iPhone (paper size follows the studio's choice).
 - Heal a blemish on a real portrait at 24 MP; clone across a rotated, flipped photo layer.
 - Gradient and pattern backgrounds export as opaque PNG/JPEG; transparent background exports with alpha.
+- Remove background on real portraits (hair), pets and products; Follow edges on and off; 24 MP photo.
+- First use on a slow mobile connection shows the download message; airplane mode before the first use shows the offline message.
+- Magic wand with high and low tolerance on a JPEG photo; add and subtract with rectangle and lasso.

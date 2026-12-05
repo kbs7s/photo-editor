@@ -1,0 +1,3 @@
+u2netp.onnx: U^2-Net (small) salient object detection model.
+Qin, Zhang, Huang, Dehghan, Zaiane, Jagersand, "U^2-Net: Going Deeper with Nested U-Structure for Salient Object Detection", Pattern Recognition 2020.
+Original weights: https://github.com/xuebinqin/U-2-Net (Apache License 2.0). ONNX export from https://github.com/danielgatis/rembg (MIT).

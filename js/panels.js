@@ -26,6 +26,7 @@ import {
   STICKER_SETS, EMOJI, stickerSvg, svgBlob, listUserStickers, addUserStickers, deleteUserSticker, recentStickers, pushRecentSticker,
 } from './stickers.js';
 import { brush, saveBrush, BRUSH_TYPES, clearMask, newDrawingLayer, RETOUCH_MODES } from './drawing-engine.js';
+import { openRemoveBackground } from './bg-remover.js';
 import { selection, saveSelectionPrefs, hasSelection, clearSelection, maskSelection, selectionToLayer, invertSelection, selectAll } from './selection-engine.js';
 import { confirmDialog } from './ui-manager.js';
 
@@ -155,6 +156,7 @@ function layerPanel() {
       button(t('crop'), () => openCropDialog(), { iconName: 'crop' }),
       button(t('tool_erase'), () => E.setTool('erase'), { iconName: 'eraser' }),
       button(t('tool_marquee'), () => E.setTool('marquee'), { iconName: 'select2' }),
+      button(t('removeBackground'), () => openRemoveBackground(L()), { iconName: 'sparkle' }),
       button(t('tool_retouch'), () => E.setTool('retouch'), { iconName: 'heal' }),
     ],
     text: [button(t('editText'), () => E.setTool('text'), { iconName: 'text', cls: 'btn-primary' })],
@@ -995,6 +997,9 @@ function drawPanel() {
 function erasePanel() {
   const l = L();
   return h('div', null,
+    section(t('removeBackground'),
+      button(t('removeBackgroundAuto'), () => openRemoveBackground(L()), { iconName: 'sparkle', cls: 'btn-primary btn-block' }),
+      h('p', { class: 'muted small' }, t('removeBackgroundHint'))),
     section(t('tool_erase'),
       segmented(binder, { options: [{ value: 'erase', label: t('maskErase') }, { value: 'restore', label: t('maskRestore') }],
         get: () => brush.maskMode, set: (v) => { brush.maskMode = v; saveBrush(); } }),
@@ -1011,11 +1016,19 @@ function marqueePanel() {
   const has = hasSelection();
   return h('div', null,
     section(t('tool_marquee'),
+      button(t('selectSubject'), () => openRemoveBackground(L(), { mode: 'select', op: selection.op }), { iconName: 'sparkle', cls: 'btn-primary btn-block' }),
       segmented(binder, { options: [
-        { value: 'rect', label: t('sel_rect') }, { value: 'ellipse', label: t('sel_ellipse') }, { value: 'lasso', label: t('sel_lasso') }],
-      get: () => selection.mode, set: (v) => { selection.mode = v; saveSelectionPrefs(); } }),
+        { value: 'rect', label: t('sel_rect') }, { value: 'ellipse', label: t('sel_ellipse') }, { value: 'lasso', label: t('sel_lasso') }, { value: 'wand', label: t('sel_wand') }],
+      get: () => selection.mode, set: (v) => { selection.mode = v; saveSelectionPrefs(); renderPanel(); } }),
+      segmented(binder, { label: t('selOp'), options: [
+        { value: 'new', label: t('op_new') }, { value: 'add', label: t('op_add') }, { value: 'subtract', label: t('op_subtract') }],
+      get: () => selection.op, set: (v) => { selection.op = v; saveSelectionPrefs(); } }),
+      selection.mode === 'wand' ? [
+        slider(binder, { label: t('tolerance'), min: 1, max: 100, def: 32, get: () => selection.tolerance, set: (v, final) => { selection.tolerance = v; if (final) saveSelectionPrefs(); } }),
+        toggle(binder, { label: t('contiguous'), get: () => selection.contiguous, set: (v) => { selection.contiguous = v; saveSelectionPrefs(); } }),
+      ] : null,
       slider(binder, { label: t('feather'), min: 0, max: 100, def: 0, get: () => selection.feather, set: (v, final) => { selection.feather = v; if (final) saveSelectionPrefs(); } }),
-      h('p', { class: 'muted small' }, has ? (selection.inverted ? t('selInvertedHint') : t('selReadyHint')) : t('selHint')),
+      h('p', { class: 'muted small' }, has ? (selection.inverted ? t('selInvertedHint') : t('selReadyHint')) : selection.mode === 'wand' ? t('wandHint') : t('selHint')),
       h('div', { class: 'btn-grid' },
         button(t('selectAll'), () => selectAll(), { iconName: 'canvas' }),
         has ? button(t('invertSelection'), () => invertSelection(), { iconName: 'compare' }) : null,

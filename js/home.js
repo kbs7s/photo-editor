@@ -12,6 +12,7 @@ import { createImageLayer, addLayer } from './layer-manager.js';
 import { modal, confirmDialog, promptDialog, contextMenu, toast, Binder, slider, colorPicker } from './ui-manager.js';
 import { LAYOUTS, COLLAGE_SIZES, createCollage } from './collage-engine.js';
 import { openPrintStudio, sourcesFromFiles } from './print-studio.js';
+import { openRemoveBackground } from './bg-remover.js';
 import { TEMPLATES, TEMPLATE_CATS, buildTemplateDoc, templateFonts } from './templates.js';
 import { renderDoc } from './canvas-engine.js';
 import { storageEstimate } from './storage-manager.js';
@@ -189,6 +190,8 @@ export async function renderHome() {
         icon('image', 28), h('strong', null, t('openPhoto')), h('small', null, t('openPhotoHint'))),
       isTouchDevice() ? h('button', { class: 'hero-card', onclick: async () => openPhotosAsProject(await pickFiles({ multiple: false, capture: 'environment' })) },
         icon('camera', 28), h('strong', null, t('takePhoto')), h('small', null, t('takePhotoHint'))) : null,
+      h('button', { class: 'hero-card', onclick: removeBackgroundFlow },
+        icon('sparkle', 28), h('strong', null, t('removeBackground')), h('small', null, t('removeBackgroundCardHint'))),
       h('button', { class: 'hero-card', onclick: () => collageDialog() },
         icon('collage', 28), h('strong', null, t('collage')), h('small', null, t('collageHint'))),
       h('button', { class: 'hero-card', onclick: printStudioFlow },
@@ -348,4 +351,22 @@ function templatesSection() {
   }, t('tcat_' + c))));
   fill();
   return h('section', { class: 'home-section' }, h('h2', null, t('templates')), chips, grid);
+}
+
+async function removeBackgroundFlow() {
+  const [file] = (await pickFiles({ multiple: false })).filter(isImageFile);
+  if (!file) return;
+  try {
+    const asset = await addAssetFromBlob(file, file.name.replace(/\.[^.]+$/, ''));
+    const p = newProject(asset.name || t('untitled'), asset.width, asset.height, null);
+    const l = createImageLayer(asset, p.doc, { fit: false });
+    addLayer(p.doc, l);
+    await saveProject(p);
+    await openEditor(p);
+    const layer = state.doc.layers[0];
+    await openRemoveBackground(layer);
+  } catch (e) {
+    console.error(e);
+    toast(t('imageLoadFailed', { name: file.name }), { type: 'error' });
+  }
 }

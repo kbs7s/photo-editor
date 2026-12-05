@@ -325,7 +325,7 @@ export class Stage {
     if (hover) this.outline(hover, 1, 0.6);
     const sel = this.selectedId ? doc.layers.find((l) => l.id === this.selectedId) : null;
     if (sel && sel.visible && !this.hideHandles) this.drawSelection(sel);
-    if (this.marquee?.pts?.length) this.drawMarquee(this.marquee);
+    if (this.marquee?.pts?.length || this.marquee?.raster) this.drawMarquee(this.marquee);
     if (this.brushCursor) {
       const b = this.brushCursor;
       ctx.save();
@@ -366,8 +366,24 @@ export class Stage {
   }
 
   /** Marching-ants outline of an area selection (points in document space). */
+  /** Draws a source-space overlay canvas on top of an image layer. */
+  drawLayerOverlay(l, a, over) {
+    if (!l || !a) return;
+    const { ctx, dpr, view } = this;
+    const c = l.crop, rk = over.width / a.width;
+    ctx.save();
+    ctx.setTransform(dpr * view.zoom, 0, 0, dpr * view.zoom, dpr * view.x, dpr * view.y);
+    ctx.translate(l.x, l.y);
+    if (l.rotation) ctx.rotate((l.rotation * Math.PI) / 180);
+    if (l.flipX || l.flipY) ctx.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
+    ctx.drawImage(over, c.x * rk, c.y * rk, c.w * rk, c.h * rk, -l.w / 2, -l.h / 2, l.w, l.h);
+    ctx.restore();
+  }
+
   drawMarquee(m) {
     const { ctx } = this;
+    if (m.under) this.drawLayerOverlay(m.layer, m.asset, m.under);
+    if (m.raster) { this.drawLayerOverlay(m.layer, m.asset, m.raster); return; }
     const pts = m.pts.map((p) => this.toScreen(p));
     ctx.save();
     ctx.beginPath();

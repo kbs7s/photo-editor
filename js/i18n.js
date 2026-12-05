@@ -1,6 +1,7 @@
 // Interface translations (Arabic RTL / English LTR).
 import { en2, ar2 } from './i18n-studio.js';
 import { en3, ar3 } from './i18n-phase3.js';
+import { en4, ar4 } from './i18n-phase4.js';
 const en = {
   appName: 'Photo Studio Pro',
   tagline: 'Photo editor & graphic design studio — works offline',
@@ -254,8 +255,8 @@ const BLEND_NAMES = {
   ar: { 'source-over': 'عادي', multiply: 'ضرب', screen: 'تفتيح الشاشة', overlay: 'تراكب', darken: 'تغميق', lighten: 'تفتيح', 'color-dodge': 'مراوغة اللون', 'color-burn': 'حرق اللون', 'hard-light': 'ضوء قوي', 'soft-light': 'ضوء ناعم', difference: 'الفرق', exclusion: 'استبعاد', hue: 'تدرج اللون', saturation: 'التشبع', color: 'اللون', luminosity: 'الإضاءة', lighter: 'إضافة' },
 };
 
-Object.assign(en, en2, en3);
-Object.assign(ar, ar2, ar3);
+Object.assign(en, en2, en3, en4);
+Object.assign(ar, ar2, ar3, ar4);
 const dicts = { en, ar };
 let lang = 'en';
 
